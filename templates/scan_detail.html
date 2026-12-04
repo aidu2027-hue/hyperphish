@@ -1,0 +1,84 @@
+{% extends "base.html" %}{% from "_m.html" import verdict, evidence, status, icon, gauge, sev %}
+{% block title %}فحص #{{ s.id }}{% endblock %}{% block heading %}نتيجة الفحص #{{ s.id }}{% endblock %}
+{% block body %}
+{% set u = L.url or {} %}{% set c = L.content or {} %}{% set f = c.facts or {} %}{% set i = L.infra or {} %}
+<div class="card"><div class="hero">
+  {{ gauge(s.score, s.verdict) }}
+  <div class="info">
+    <div class="row">{{ verdict(s.verdict) }}{% if L.intel and L.intel.hits %}<span class="badge sev-Critical">مُدرج في مصادر التهديد</span>{% endif %}
+      {% if s.source=='qr' %}<span class="chip">{{ icon('qr') }} وصل عبر QR</span>{% elif s.source=='email' %}<span class="chip">من رسالة بريد</span>{% endif %}</div>
+    <div class="host mt-s">{{ s.host }}</div>
+    <div class="mono small muted" style="word-break:break-all">{{ s.url }}</div>
+    <div class="small muted mt-s">{{ s.created_at }} UTC · {{ (s.duration_ms/1000)|round(1) }} ث</div>
+  </div>
+  <div class="actions">
+    {% if inc %}<a class="btn" href="{{ url_for('pages.incident_detail', iid=inc.id) }}">{{ icon('alert') }}الحادثة #{{ inc.id }} · {{ inc.status|ar }}</a>
+    {% elif can('analyst') %}<form method="post" action="{{ url_for('pages.scan_to_incident', scan_id=s.id) }}"><button class="btn danger">{{ icon('alert') }}فتح حادثة</button></form>{% endif %}
+    <a class="btn ghost" href="{{ url_for('pages.analyst', scan=s.id) }}">{{ icon('spark') }}تحليل المساعد الذكي</a>
+    <a class="btn ghost" href="{{ url_for('pages.report_scan', scan_id=s.id) }}" target="_blank">{{ icon('doc') }}تقرير PDF</a>
+    <a class="btn ghost" href="{{ url_for('pages.export', fmt='stix', scan=s.id) }}">{{ icon('download') }}STIX 2.1</a>
+  </div>
+</div></div>
+
+<div class="grid g2 mt">
+  <div class="card"><h3>{{ icon('layers') }}كيف تم اتخاذ القرار</h3>
+    {% for st in s.summary %}<div class="step"><span class="k"><i class="dot {{ st.level }}"></i>{{ st.layer }}</span><span>{{ st.text }}</span></div>{% endfor %}
+    <p class="small muted mt-s">محرك المخاطر: نقاط قابلة للتفسير عبر كل الطبقات (الأوزان مكتوبة وظاهرة — الدمج المتعلَّم Learned Fusion قيد التدريب).</p></div>
+  <div class="card"><h3>{{ icon('target') }}الأدلة المرصودة ({{ s.evidence|length }})</h3>{{ evidence(s.evidence) }}</div>
+</div>
+
+<div class="grid g3 mt">
+  <div class="card"><h3>{{ icon('cpu') }}نموذج الرابط {{ status('model') }}</h3>
+  {% if u.status == 'ok' %}
+    <dl class="kv"><dt>القرار</dt><dd><b>{{ u.decision|ar }}</b></dd><dt>احتمال التصيد</dt><dd>{{ u.prob_phishing|pct }}</dd>
+    <dt>الإصدار</dt><dd class="mono">{{ u.model_version }}</dd></dl>
+    <div class="bar mt-s"><i style="width:{{ ((u.prob_phishing or 0)*100)|round }}%"></i></div>
+    <p class="small muted mt">لماذا أعطى النموذج هذه الدرجة (Explainability):</p>
+    {% for x in u.top_factors %}<div class="row small"><span>{{ x|factor_ar }}</span><span class="end mono" style="color:{{ '#e5484d' if x.effect > 0 else '#12b76a' }}">{{ '%+.2f'|format(x.effect) }}</span></div>{% endfor %}
+  {% else %}<p class="muted">{{ u.error or 'غير متاح' }}</p>{% endif %}</div>
+
+  <div class="card"><h3>{{ icon('code') }}المحتوى والسلوك {{ status('model') if c.model and c.model.prob_phishing is defined else status('proto') }}</h3>
+  {% if c.model and c.model.prob_phishing is defined %}
+    <div class="row small"><span>نموذج المحتوى المدرَّب ({{ c.model.model_version }})</span><b class="end">{{ c.model.prob_phishing|pct }}</b></div>
+    <div class="bar mt-s mb"><i style="width:{{ (c.model.prob_phishing*100)|round }}%"></i></div>
+    <p class="small muted">قيم SHAP (تأثير كل خاصية على القرار):</p>
+    {% for x in c.model.shap %}<div class="row small"><span>{{ x.name }} = {{ x.value|int }}</span><span class="end mono" style="color:{{ '#e5484d' if x.shap > 0 else '#12b76a' }}">{{ '%+.2f'|format(x.shap) }}</span></div>{% endfor %}
+    <hr>
+  {% endif %}
+  {% if c.status == 'ok' %}
+    <dl class="kv"><dt>الحكم</dt><dd>{{ c.verdict }} ({{ c.score }} نقطة)</dd><dt>العنوان</dt><dd>{{ f.title or '—' }}</dd>
+    <dt>الرابط النهائي</dt><dd class="mono" style="word-break:break-all">{{ f.final_url }}</dd>
+    <dt>التحويلات</dt><dd>{{ f.redirects }}</dd>
+    <dt>نماذج / كلمات مرور</dt><dd>{{ f.forms }} / {{ f.password_fields }}</dd><dt>دخول لموقع خارجي</dt><dd>{{ f.external_login_forms }}</dd>
+    <dt>بطاقة / OTP</dt><dd>{{ f.card_fields }} / {{ f.otp_fields }}</dd><dt>علامات بالصفحة</dt><dd>{{ (f.brands_on_page or [])|join('، ') or '—' }}</dd>
+    <dt>سكربتات خارجية</dt><dd>{{ f.external_scripts }}</dd><dt>iframe مخفي</dt><dd>{{ f.hidden_iframes }}</dd></dl>
+  {% else %}<p class="muted">{{ c.reason or c.verdict }}</p>{% endif %}
+  <p class="small muted mt-s">{{ c.method }}</p></div>
+
+  <div class="card"><h3>{{ icon('radar') }}الاستخبارات وهدف الهجوم</h3>
+    <dl class="kv"><dt>المصادر</dt><dd>{% if L.intel and L.intel.hits %}{% for h in L.intel.hits %}<span class="badge sev-Critical">{{ h.source }}</span> {% endfor %}{% else %}غير مُدرج{% endif %}</dd>
+    <dt>VirusTotal</dt><dd>{% if L.vt.status=='ok' %}<b style="color:{{ '#e5484d' if L.vt.malicious else 'inherit' }}">{{ L.vt.malicious }}</b> ضار / {{ L.vt.engines }} محرك{% else %}<span class="muted">{{ L.vt.note }}</span>{% endif %}</dd>
+    <dt>تقليد الدومين</dt><dd>{% if L.lookalike and L.lookalike.matches %}{% for m in L.lookalike.matches %}<span class="chip">{{ m.brand }}</span>{% endfor %}{% else %}لا يوجد{% endif %}</dd>
+    <dt>الهدف</dt><dd>{% for l in (L.intent or {}).labels or [] %}<span class="chip" title="{{ l.why|join('، ') }}">{{ l.name }}</span>{% else %}—{% endfor %}</dd></dl>
+    <p class="small muted mt-s">هدف الهجوم: {{ (L.intent or {}).method }}</p>
+    <p class="small muted">التحليل البصري: {{ (L.visual or {}).note }}</p></div>
+</div>
+
+{% if L.fusion %}<div class="card mt"><h3>{{ icon('layers') }}الدمج المتعلَّم + Conformal Prediction {{ status('model') }}</h3>
+<div class="grid g4">
+ <dl class="kv"><dt>الاحتمال المدمج</dt><dd><b>{{ L.fusion.prob_phishing|pct }}</b></dd><dt>القرار</dt><dd>{{ L.fusion.decision|ar }}</dd></dl>
+ <dl class="kv"><dt>مجموعة التنبؤ</dt><dd>{% for x in L.fusion.prediction_set %}<span class="chip">{{ x|ar }}</span>{% else %}<span class="chip">∅</span>{% endfor %}</dd><dt>مستوى الثقة</dt><dd>{{ ((1 - L.fusion.alpha)*100)|round|int }}%</dd></dl>
+ <dl class="kv"><dt>مساهمة الرابط</dt><dd class="mono">{{ '%+.2f'|format(L.fusion.contributions.url) }}</dd><dt>مساهمة المحتوى</dt><dd class="mono">{{ '%+.2f'|format(L.fusion.contributions.content) }}</dd></dl>
+ <p class="small muted">مجموعة التنبؤ تحتوي فئة واحدة → قرار بثقة 95%. تحتوي الفئتين أو لا شيء → «غير محسوم» بدل التخمين.</p>
+</div></div>{% endif %}
+
+<div class="card mt"><h3>{{ icon('server') }}البنية التحتية {{ status('built') }}<a class="end" href="{{ url_for('pages.infra_page', q=s.reg_domain, ct=1) }}">تحقيق كامل + Certificate Transparency ←</a></h3>
+{% if i.status == 'ok' %}
+<div class="grid g4">
+  <dl class="kv"><dt>IP</dt><dd class="mono">{{ i.ip or '—' }}</dd><dt>الشبكة</dt><dd>{{ (i.ip_owner or {}).network or '—' }}</dd><dt>الدولة</dt><dd>{{ (i.ip_owner or {}).country or '—' }}</dd></dl>
+  <dl class="kv"><dt>عمر الدومين</dt><dd>{{ (i.whois or {}).age_days if (i.whois or {}).age_days is not none else '?' }} يوم</dd><dt>التسجيل</dt><dd>{{ ((i.whois or {}).created or '—')[:10] }}</dd><dt>المسجِّل</dt><dd>{{ (i.whois or {}).registrar or '—' }}</dd></dl>
+  <dl class="kv"><dt>مُصدر TLS</dt><dd>{{ (i.tls or {}).issuer or '—' }}</dd><dt>عمر الشهادة</dt><dd>{{ (i.tls or {}).age_days if (i.tls or {}).age_days is not none else '?' }} يوم</dd><dt>تغطي المضيف</dt><dd>{{ 'نعم' if (i.tls or {}).covers_host else 'لا' }}</dd></dl>
+  <dl class="kv"><dt>NS</dt><dd class="small mono">{{ ((i.dns or {}).ns or [])|join(', ') or '—' }}</dd><dt>MX</dt><dd class="small mono">{{ ((i.dns or {}).mx or [])|join(', ') or 'لا يوجد' }}</dd><dt>SPF</dt><dd>{{ 'موجود' if (i.dns or {}).spf else 'لا يوجد' }}</dd></dl>
+</div>
+{% else %}<p class="muted">لم يُطلب تحليل البنية التحتية في هذا الفحص.</p>{% endif %}</div>
+{% endblock %}

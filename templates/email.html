@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% from "_m.html" import verdict, status, icon, empty %}
+{% block title %}تحليل البريد{% endblock %}{% block heading %}تحليل رسائل البريد (Email Phishing){% endblock %}
+{% block body %}
+<div class="grid g3">
+<div class="card span2"><h3>{{ icon('mail') }}ارفع رسالة بصيغة ‎.eml {{ status('built') }}</h3>
+<form method="post" enctype="multipart/form-data" onsubmit="busy(this)">
+  <label class="drop"><input type="file" name="eml" accept=".eml,message/rfc822,.txt"><svg><use href="#i-upload"/></svg>
+  <div><b>اسحب ملف الرسالة هنا أو اضغط للاختيار</b></div><div class="small muted fname">Gmail: ⋮ ← Download message · Outlook: حفظ باسم ‎.eml</div></label>
+  <details class="mt-s"><summary class="small muted" style="cursor:pointer">أو الصق نص الرسالة الأصلي (Show original)</summary><textarea name="raw" dir="ltr" style="min-height:140px;font-family:var(--mono);font-size:12px"></textarea></details>
+  <div class="row mt">
+    <label class="chk"><input type="checkbox" name="links" checked> فحص الروابط بمحرك الروابط (حتى 5)</label>
+    <label class="chk"><input type="checkbox" name="vt"> VirusTotal للروابط</label>
+    <button class="btn end">{{ icon('search') }}حلّل الرسالة</button></div>
+</form>
+<div class="loading" id="loading"><div class="spin"></div>الترويسات ← SPF/DKIM/DMARC ← المرسل ← اللغة ← المرفقات ← الروابط<div class="scanbar"><i></i></div></div>
+</div>
+<div class="card"><h3>{{ icon('lock') }}ماذا يُفحص؟</h3><div class="small" style="line-height:2.1">
+✔ SPF يُقيَّم فعليًا لعنوان IP المرسل<br>✔ DKIM: التحقق من التوقيع بالمفتاح العام من DNS<br>✔ DMARC: السياسة + توافق الهوية (Alignment)<br>
+✔ انتحال اسم المرسل، Reply-To مختلف، بريد مجاني رسمي<br>✔ دومين مرسل مقلّد أو حديث التسجيل<br>✔ نص رابط يخالف وجهته، روابط مختصرة<br>
+✔ أساليب لغوية للتصيد (عربي/إنجليزي)<br>✔ المرفقات بالتحليل الساكن + YARA<br>✔ الروابط عبر محرك الفحص الكامل</div>
+<p class="small muted mt-s">لا يتم عرض HTML الرسالة أو فتح مرفقاتها — كل شيء يُحلَّل كنص وبيانات.</p></div>
+</div>
+<div class="card mt"><h3>{{ icon('clock') }}الرسائل التي تم تحليلها</h3><div class="tbl"><table>
+<tr><th>#</th><th>الوقت</th><th>الموضوع</th><th>المرسل</th><th>الحكم</th><th>الدرجة</th></tr>
+{% for r in rows %}<tr><td><a href="{{ url_for('pages.email_detail', eid=r.id) }}">{{ r.id }}</a></td><td class="small muted">{{ r.created_at }}</td>
+<td><a href="{{ url_for('pages.email_detail', eid=r.id) }}">{{ r.subject or '(بدون موضوع)' }}</a></td><td class="mono small">{{ r.sender }}</td><td>{{ verdict(r.verdict) }}</td><td>{{ r.score }}</td></tr>
+{% else %}<tr><td colspan="6">{{ empty('لم تُحلَّل رسائل بعد.', 'mail') }}</td></tr>{% endfor %}</table></div></div>
+{% endblock %}

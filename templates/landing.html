@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HyperPhish — Hyper Phishing Detection | منصة ذكاء اصطناعي لكشف التصيد</title>
+<meta name="description" content="HyperPhish (Hyper Phishing Detection): منصة عربية متعددة الطبقات لكشف روابط ورسائل وملفات التصيد الاحتيالي باستخدام نماذج تعلم آلي مدرّبة، تحليل المحتوى، البنية التحتية، استخبارات التهديدات وإدارة الحوادث (SOC). مشروع تخرج — جامعة الدلتا للعلوم والتكنولوجيا.">
+<meta name="keywords" content="HyperPhish, Hyper Phishing Detection, phishing detection, phishing URL checker, فحص الروابط, كشف التصيد, الأمن السيبراني, machine learning, threat intelligence, SOC">
+<meta name="robots" content="index, follow">
+{% if site %}<link rel="canonical" href="{{ site }}/">{% endif %}
+{% if verify %}<meta name="google-site-verification" content="{{ verify }}">{% endif %}
+<meta property="og:type" content="website"><meta property="og:title" content="HyperPhish — Hyper Phishing Detection"><meta property="og:site_name" content="HyperPhish"><meta name="application-name" content="HyperPhish">
+<meta property="og:description" content="منصة ذكاء اصطناعي متعددة الطبقات لكشف التصيد واستخبارات التهديدات">
+{% if site %}<meta property="og:url" content="{{ site }}/">{% endif %}
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"HyperPhish","alternateName":"Hyper Phishing Detection",
+"applicationCategory":"SecurityApplication","operatingSystem":"Web","inLanguage":"ar",
+"description":"Multi-Layer AI-Powered Phishing Detection and Threat Intelligence System"{% if site %},"url":"{{ site }}/"{% endif %}}</script>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v=4">
+<style>.wrap{max-width:1120px;margin:0 auto;padding:22px}.nav{display:flex;align-items:center;gap:12px}
+.hero-l{text-align:center;padding:70px 10px 40px}.hero-l h1{font-size:44px;line-height:1.25;margin:0 0 14px}
+.hero-l h1 span{background:linear-gradient(135deg,var(--blue),var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero-l p{font-size:17px;color:var(--ink-2);max-width:720px;margin:0 auto 26px}.feat h3{font-size:15px}
+footer{text-align:center;color:var(--muted);font-size:12.5px;padding:30px 0}</style>
+</head>
+<body>{% include "_icons.html" %}<div class="bg"><i></i><i></i><i></i></div>
+<div class="wrap">
+ <header class="top nav"><div class="logo"><svg><use href="#i-shield"/></svg></div><b>HyperPhish</b><span class="small muted">Hyper Phishing Detection</span>
+  <span class="end"></span><a class="btn ghost sm" href="{{ url_for('auth.login') }}">تسجيل الدخول</a></header>
+ <section class="hero-l page">
+  <h1>منصة <span>ذكاء اصطناعي</span> لكشف التصيد<br>واستخبارات التهديدات</h1>
+  <p>Hyper Phishing Detection تحلل الروابط ورسائل البريد ورموز QR والملفات عبر طبقات متعددة: نماذج تعلم آلي مدرّبة من الفريق، تحليل محتوى الصفحات وسلوكها، البنية التحتية، ومصادر استخبارات التهديدات — مع إدارة حوادث كاملة ومساعد أمني ذكي.</p>
+  <div class="row" style="justify-content:center">
+   {% if guests %}<form method="post" action="{{ url_for('auth.guest') }}"><button class="btn">{{ '' }}<svg><use href="#i-bolt"/></svg>جرّب المنصة الآن (حساب تجريبي)</button></form>{% endif %}
+   <a class="btn ghost" href="{{ url_for('auth.login') }}">دخول الفريق</a></div>
+ </section>
+ <div class="grid g4">
+  <div class="card kpi"><div class="lab"><span class="ic">{{ '' }}<svg><use href="#i-link"/></svg></span>نموذج الروابط</div><div class="val">{{ '%.3f'|format(model.test.roc_auc) if model else '—' }}</div><div class="sub">ROC-AUC على دومينات لم يرها التدريب</div></div>
+  <div class="card kpi"><div class="lab"><span class="ic"><svg><use href="#i-code"/></svg></span>نموذج المحتوى</div><div class="val">{{ '%.3f'|format(lab.content_robust.test.roc_auc) if lab else '—' }}</div><div class="sub">ROC-AUC (خصائص متينة)</div></div>
+  <div class="card kpi"><div class="lab"><span class="ic green"><svg><use href="#i-layers"/></svg></span>الدمج المتعلَّم</div><div class="val">{{ '%.3f'|format(lab.fusion.test.roc_auc) if lab else '—' }}</div><div class="sub">ROC-AUC رابط + محتوى</div></div>
+  <div class="card kpi"><div class="lab"><span class="ic amber"><svg><use href="#i-target"/></svg></span>Conformal</div><div class="val">{{ (lab.conformal.test_coverage*100)|round(1) if lab else '—' }}%</div><div class="sub">تغطية مضمونة إحصائيًا</div></div>
+ </div>
+ <div class="grid g3 mt feat">
+  {% for ic, t, d in [('link','فحص الروابط','نموذج هجين مُعاير + كشف تقليد الدومين + محتوى الصفحة + VirusTotal'),
+   ('mail','تحليل البريد','SPF و DKIM و DMARC، الانتحال، المرفقات، والروابط'),('qr','QR (Quishing)','فك الرمز وفحص وجهته بالمحرك الكامل'),
+   ('file','تحليل الملفات','تحليل ساكن آمن + قواعد YARA'),('radar','استخبارات التهديدات','مصادر تهديد محدثة تلقائيًا، DNS، RDAP، TLS، Certificate Transparency'),
+   ('share','الحملات وخريطة التهديدات','ربط المواقع ذات البنية المشتركة وبصمة أدوات التصيد'),('alert','إدارة الحوادث','SOC كامل: تنبيهات، حوادث، خط زمني، صيد التهديدات'),
+   ('spark','المساعد الأمني الذكي','تقارير تحقيق عربية مبنية على الأدلة فقط'),('cpu','مختبر النماذج','تقييم علمي، Explainability (SHAP) واختبارات هجومية')] %}
+  <div class="card lift"><h3><svg><use href="#i-{{ ic }}"/></svg>{{ t }}</h3><p class="small muted" style="margin:0">{{ d }}</p></div>{% endfor %}
+ </div>
+ <footer>HyperPhish · Hyper Phishing Detection — Multi-Layer AI-Powered Phishing Detection and Threat Intelligence System · مشروع تخرج، جامعة الدلتا للعلوم والتكنولوجيا</footer>
+</div></body></html>

@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% from "_m.html" import verdict, status, icon, empty %}
+{% block title %}تحليل المحتوى{% endblock %}{% block heading %}تحليل محتوى وسلوك المواقع{% endblock %}
+{% block body %}
+<div class="grid g3">
+<div class="card span2"><h3>{{ icon('code') }}ماذا يرصد هذا التحليل؟ {{ status('proto') }}</h3>
+<p class="small">تُحمَّل الصفحة كنص فقط داخل خادم المنصة (لا يُنفَّذ JavaScript ولا تُفتح في متصفح المحلل)، وتُتبع التحويلات يدويًا مع منع أي عنوان داخلي في كل خطوة، ثم تُستخرج <b>أدلة حقيقية</b>:</p>
+<div class="row small">{% for t in ['حقول كلمات المرور والبطاقات وOTP','نماذج ترسل البيانات لموقع آخر','تسريب عبر Telegram/Discord/خدمات النماذج','iframe مخفي','JavaScript مموّه','تحويل تلقائي (meta/JS)','تحويل لدومين آخر','علامة تجارية لا تملك الموقع','روابط ميتة في صفحة دخول (صفحة منسوخة)','بصمة هيكل الصفحة (Phishing Kit)'] %}<span class="chip">{{ t }}</span>{% endfor %}</div>
+<p class="small muted mt-s">الدرجة الحالية مبنية على قواعد شفافة فوق هذه الأدلة. نموذج المحتوى المدرَّب بالفريق سيحل محل الأوزان بعد تدريبه واختباره.</p></div>
+<div class="card"><h3>{{ icon('lock') }}الأمان والعزل</h3><dl class="kv small"><dt>تنفيذ JS</dt><dd>لا</dd><dt>متصفح المحلل</dt><dd>لا يُستخدم</dd><dt>العناوين الداخلية</dt><dd>محظورة في كل تحويل</dd><dt>حجم أقصى</dt><dd>3 MB · 6 تحويلات</dd></dl></div>
+</div>
+<div class="card mt"><h3>{{ icon('clock') }}الصفحات التي تم تحليلها</h3><div class="tbl"><table>
+<tr><th>#</th><th>الرابط</th><th>درجة المحتوى</th><th>العنوان</th><th>كلمة مرور</th><th>دخول خارجي</th><th>بطاقة</th><th>تسريب</th><th>تحويلات</th><th>بصمة الصفحة</th><th>الحكم</th></tr>
+{% for r in rows %}{% set c = (r.layers or {}).get('content', {}) %}{% set f = c.get('facts', {}) %}
+<tr><td><a href="{{ url_for('pages.scan_detail', scan_id=r.id) }}">{{ r.id }}</a></td><td><span class="mono trunc" style="max-width:220px">{{ r.url }}</span></td>
+<td>{% if c.status=='ok' %}<span class="badge v-{{ 'Dangerous' if c.score>=60 else 'Suspicious' if c.score>=30 else 'Safe' }}">{{ c.score }}</span>{% else %}<span class="muted small">{{ c.verdict }}</span>{% endif %}</td>
+<td class="trunc" style="max-width:180px">{{ f.title }}</td><td>{{ f.password_fields }}</td><td>{{ f.external_login_forms }}</td><td>{{ f.card_fields }}</td>
+<td>{{ (f.exfil_endpoints or [])|length }}</td><td>{{ f.redirects }}</td>
+<td>{% if c.fingerprint %}<a class="mono small" href="{{ url_for('pages.hunt', fp=c.fingerprint) }}" title="ابحث عن صفحات بنفس الهيكل">{{ c.fingerprint[:8] }}</a>{% endif %}</td>
+<td>{{ verdict(r.verdict) }}</td></tr>
+{% else %}<tr><td colspan="11">{{ empty('لا توجد صفحات بعد.') }}</td></tr>{% endfor %}</table></div></div>
+{% endblock %}

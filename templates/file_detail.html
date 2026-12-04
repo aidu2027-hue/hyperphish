@@ -1,0 +1,33 @@
+{% extends "base.html" %}{% from "_m.html" import verdict, evidence, icon, gauge, empty %}
+{% block title %}ملف #{{ f.id }}{% endblock %}{% block heading %}تحليل الملف #{{ f.id }}{% endblock %}
+{% block body %}
+<div class="card"><div class="hero">{{ gauge(r.score, r.verdict) }}
+  <div class="info"><div class="row">{{ verdict(r.verdict) }}<span class="chip">{{ r.type_ar }}</span></div>
+  <div style="font-size:19px;font-weight:700;margin-top:6px;word-break:break-all" dir="ltr" class="ltr">{{ r.filename }}</div>
+  <div class="small muted">{{ r.size|size }} · عشوائية (Entropy) {{ r.entropy }} / 8 · {{ f.created_at }} UTC</div></div>
+  <div class="actions">{% if f.incident_id %}<a class="btn" href="{{ url_for('pages.incident_detail', iid=f.incident_id) }}">{{ icon('alert') }}الحادثة #{{ f.incident_id }}</a>{% endif %}
+  <a class="btn ghost" href="{{ url_for('pages.files') }}">{{ icon('file') }}ملف آخر</a></div>
+</div></div>
+<div class="grid g2 mt">
+  <div class="card"><h3>{{ icon('target') }}الأدلة ({{ r.evidence|length }})</h3>{{ evidence(r.evidence) }}</div>
+  <div class="card"><h3>{{ icon('lock') }}البصمات والسمعة</h3>
+  <dl class="kv"><dt>MD5</dt><dd class="mono">{{ r.md5 }}</dd><dt>SHA-1</dt><dd class="mono">{{ r.sha1 }}</dd><dt>SHA-256</dt><dd class="mono">{{ r.sha256 }}</dd>
+  <dt>VirusTotal</dt><dd>{% if r.vt.status=='ok' %}<b>{{ r.vt.malicious }}</b> ضار / {{ r.vt.engines }} محرك{% else %}<span class="muted">{{ r.vt.note or r.vt.status }}</span>{% endif %}</dd>
+  <dt>YARA</dt><dd>{% for m in r.yara.matches %}<span class="chip">{{ m.rule }}</span>{% else %}لا تطابق{% endfor %}<div class="small muted">{{ r.yara.engine }}</div></dd></dl>
+  <p class="small muted mt-s">{{ r.method }}</p></div>
+</div>
+{% set d = r.details %}
+{% if d.pe %}<div class="card mt"><h3>{{ icon('cpu') }}رأس برنامج Windows (PE)</h3>
+<div class="grid g3"><dl class="kv"><dt>المعمارية</dt><dd>{{ d.pe.machine }}</dd><dt>DLL</dt><dd>{{ 'نعم' if d.pe.is_dll else 'لا' }}</dd><dt>الواجهة</dt><dd>{{ d.pe.subsystem }}</dd><dt>تاريخ البناء</dt><dd>{{ d.pe.compiled or '—' }}</dd></dl>
+<div><p class="small muted">الأقسام</p><div class="tbl"><table><tr><th>الاسم</th><th>الحجم</th><th>Entropy</th></tr>{% for s in d.pe.sections %}<tr><td class="mono">{{ s.name }}</td><td>{{ s.raw|size }}</td><td style="color:{{ '#e5484d' if s.entropy > 7.2 else 'inherit' }}">{{ s.entropy }}</td></tr>{% endfor %}</table></div></div>
+<div><p class="small muted">المكتبات المستوردة</p>{% for k, v in (d.pe.imports or {}).items() %}<span class="chip mono">{{ k }} · {{ v }}</span>{% endfor %}
+<p class="small muted mt-s">دوال حساسة</p>{% for x in d.pe.suspicious_api or [] %}<span class="chip mono" style="color:#e5484d">{{ x }}</span>{% else %}<span class="small">لا يوجد</span>{% endfor %}</div></div></div>{% endif %}
+{% if d.archive %}<div class="card mt"><h3>{{ icon('layers') }}محتوى الأرشيف ({{ d.archive.count }})</h3><div class="tbl"><table><tr><th>الملف</th><th>الحجم</th><th>مشفّر</th></tr>
+{% for e in d.archive.entries %}<tr><td class="mono">{{ e.name }}</td><td>{{ e.size|size }}</td><td>{{ 'نعم' if e.encrypted else '' }}</td></tr>{% endfor %}</table></div></div>{% endif %}
+{% if d.pdf %}<div class="card mt"><h3>{{ icon('doc') }}عناصر PDF</h3>{% for k, v in d.pdf['keys'].items() %}<span class="chip mono">/{{ k }} × {{ v }}</span>{% else %}لا عناصر نشطة.{% endfor %}</div>{% endif %}
+{% if d.office %}<div class="card mt"><h3>{{ icon('doc') }}مستند Office</h3><dl class="kv"><dt>ماكرو</dt><dd>{{ 'نعم' if d.office.macros else 'لا' }}</dd>
+<dt>مراجع خارجية</dt><dd class="mono small">{{ (d.office.external_refs or [])|join(' · ') or '—' }}</dd></dl></div>{% endif %}
+<div class="card mt"><h3>{{ icon('radar') }}مؤشرات مستخرجة (IOCs)</h3>
+<div class="grid g2"><div><p class="small muted">روابط</p>{% for u in r.iocs.urls %}<div class="mono small">{{ u|replace('http','hxxp') }}</div>{% else %}<span class="small">لا يوجد</span>{% endfor %}</div>
+<div><p class="small muted">عناوين IP</p>{% for u in r.iocs.ips %}<span class="chip mono">{{ u }}</span>{% else %}<span class="small">لا يوجد</span>{% endfor %}</div></div></div>
+{% endblock %}

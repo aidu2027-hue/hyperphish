@@ -1,0 +1,31 @@
+{% extends "base.html" %}{% from "_m.html" import verdict, status, icon, empty %}
+{% block title %}صيد التهديدات{% endblock %}{% block heading %}صيد التهديدات (Threat Hunting){% endblock %}
+{% block body %}
+<div class="card"><h3>{{ icon('target') }}استعلام عبر كل الفحوصات المخزنة {{ status('built') }}</h3>
+<form method="get" class="grid g4">
+  <input name="q" value="{{ a.q or '' }}" placeholder="جزء من رابط أو مضيف" dir="ltr">
+  <input name="ip" value="{{ a.ip or '' }}" placeholder="عنوان IP" dir="ltr">
+  <select name="verdict"><option value="">كل الأحكام</option>{% for v in ['Dangerous','Suspicious','Safe','Unknown'] %}<option value="{{ v }}" {{ 'selected' if a.verdict==v }}>{{ v|ar }}</option>{% endfor %}</select>
+  <select name="evidence"><option value="">أي دليل</option>{% for t in ev_types %}<option {{ 'selected' if a.evidence==t }}>{{ t }}</option>{% endfor %}</select>
+  <input name="fp" value="{{ a.fp or '' }}" placeholder="بصمة صفحة (Phishing Kit)" dir="ltr">
+  <select name="source"><option value="">كل المصادر</option>{% for s in ['manual','api','email','qr'] %}<option value="{{ s }}" {{ 'selected' if a.source==s }}>{{ s }}</option>{% endfor %}</select>
+  <input name="since" type="date" value="{{ a.since or '' }}">
+  <button class="btn">{{ icon('search') }}ابحث</button>
+</form>
+<div class="row mt-s small">أمثلة سريعة:
+  <a class="chip" href="?evidence=exfiltration_endpoint">تسريب عبر Telegram/Discord</a><a class="chip" href="?evidence=lookalike_domain">دومينات مقلّدة</a>
+  <a class="chip" href="?evidence=new_domain">دومينات عمرها أقل من 30 يوم</a><a class="chip" href="?evidence=external_login_form">نماذج دخول لموقع آخر</a>
+  <a class="chip" href="?source=email&verdict=Dangerous">روابط خطيرة من البريد</a></div></div>
+{% if searched %}
+<div class="card mt"><h3>{{ icon('layers') }}النتائج ({{ rows|length }})</h3><div class="tbl"><table>
+<tr><th>#</th><th>الوقت</th><th>الرابط</th><th>IP</th><th>بصمة</th><th>المصدر</th><th>الحكم</th><th>الدرجة</th></tr>
+{% for r in rows %}<tr><td><a href="{{ url_for('pages.scan_detail', scan_id=r.id) }}">{{ r.id }}</a></td><td class="small muted">{{ r.created_at }}</td>
+<td class="mono"><span class="trunc" style="max-width:300px">{{ r.url }}</span></td>
+<td class="mono small">{% if r.ip %}<a href="?ip={{ r.ip }}">{{ r.ip }}</a>{% endif %}</td>
+<td class="mono small">{% if r.fingerprint %}<a href="?fp={{ r.fingerprint }}">{{ r.fingerprint[:8] }}</a>{% endif %}</td>
+<td class="small">{{ r.source|ar }}</td><td>{{ verdict(r.verdict) }}</td><td>{{ r.score }}</td></tr>
+{% else %}<tr><td colspan="8">{{ empty('لا توجد نتائج مطابقة.') }}</td></tr>{% endfor %}</table></div>
+<p class="small muted mt-s">انقر على IP أو بصمة للتنقّل (Pivot) إلى كل ما يشترك فيها.</p></div>
+{% if iocs %}<div class="card mt"><h3>{{ icon('radar') }}مطابقات في مؤشرات التهديد</h3>{% for i in iocs %}<div class="feed-item"><span class="tag-stat">{{ i.type }}</span><span class="mono trunc">{{ i.value|replace('.','[.]') }}</span><span class="end small muted">{{ i.source }}</span></div>{% endfor %}</div>{% endif %}
+{% endif %}
+{% endblock %}

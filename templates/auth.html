@@ -1,0 +1,20 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>{{ 'إعداد المنصة' if mode=='setup' else 'تسجيل الدخول' }} — Hyper Phishing Detection</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v=3">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('hp-theme')||'light'}catch(e){}</script></head>
+<body>{% include "_icons.html" %}<div class="bg"><i></i><i></i><i></i></div>
+<div class="auth-wrap"><div class="card auth page">
+<div class="logo"><svg><use href="#i-shield"/></svg></div>
+<h2>Hyper Phishing Detection</h2>
+<p class="c">{{ 'أول تشغيل: أنشئ حساب مدير النظام' if mode=='setup' else 'منصة كشف التصيد واستخبارات التهديدات' }}</p>
+{% with msgs = get_flashed_messages(with_categories=true) %}{% for c, m in msgs %}<div class="flash {{ c }}">{{ m }}</div>{% endfor %}{% endwith %}
+<form method="post">
+{% if mode=='setup' %}<input name="full_name" placeholder="الاسم الكامل">{% endif %}
+<input name="username" placeholder="اسم المستخدم" required autocomplete="username" dir="ltr">
+<input name="password" type="password" placeholder="كلمة المرور{{ ' (8 أحرف على الأقل)' if mode=='setup' }}" required autocomplete="{{ 'new-password' if mode=='setup' else 'current-password' }}" dir="ltr">
+<button class="btn w100" style="justify-content:center">{{ 'إنشاء الحساب' if mode=='setup' else 'دخول' }}</button></form>
+{% if mode=='login' and guests %}<div class="row mt" style="justify-content:center"><span class="small muted">أو</span></div>
+<form method="post" action="{{ url_for('auth.guest') }}" class="mt-s"><button class="btn ghost w100" style="justify-content:center">جرّب المنصة كضيف (حساب تجريبي معزول)</button></form>{% endif %}
+<p class="small muted mt" style="text-align:center"><a href="{{ url_for('pages.landing') }}">← عن المشروع</a></p>
+</div></div></body></html>

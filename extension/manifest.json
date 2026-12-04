@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Hyper Phishing Detection",
+  "version": "1.0",
+  "description": "يفحص الصفحة الحالية بمنصة Hyper Phishing Detection المحلية",
+  "action": {"default_popup": "popup.html", "default_title": "افحص هذه الصفحة"},
+  "permissions": ["activeTab", "storage"],
+  "host_permissions": ["http://127.0.0.1:5000/*", "http://localhost:5000/*"],
+  "options_page": "options.html"
+}

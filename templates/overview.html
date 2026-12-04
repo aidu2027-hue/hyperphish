@@ -1,0 +1,102 @@
+{% extends "base.html" %}{% from "_m.html" import verdict, status, icon, empty, scan_rows %}
+{% block title %}لوحة التحكم{% endblock %}{% block heading %}مركز العمليات الأمنية (SOC){% endblock %}
+{% block body %}
+<div class="grid g5">
+  <div class="card kpi lift"><div class="lab"><span class="ic">{{ icon('link') }}</span>روابط تم تحليلها</div>
+    <div class="val" id="k-scans" data-count="{{ o.total }}">{{ o.total }}</div><div class="sub">متوسط {{ o.avg_ms }} ms للفحص</div></div>
+  <div class="card kpi lift"><div class="lab"><span class="ic red">{{ icon('alert') }}</span>تهديدات خطيرة</div>
+    <div class="val" id="k-danger" data-count="{{ o.by_verdict.get('Dangerous', 0) }}">0</div><div class="sub">مشبوهة: {{ o.by_verdict.get('Suspicious', 0) }}</div></div>
+  <div class="card kpi lift"><div class="lab"><span class="ic amber">{{ icon('target') }}</span>حوادث مفتوحة</div>
+    <div class="val" id="k-inc" data-count="{{ o.open_incidents }}">0</div><div class="sub">حرجة: {{ o.by_sev.get('Critical', 0) }} · عالية: {{ o.by_sev.get('High', 0) }}</div></div>
+  <div class="card kpi lift"><div class="lab"><span class="ic">{{ icon('radar') }}</span>مؤشرات اختراق IOCs</div>
+    <div class="val" id="k-ioc" data-count="{{ o.iocs }}">0</div><div class="sub">من مصادر مجانية موثوقة</div></div>
+  <div class="card kpi lift"><div class="lab"><span class="ic green">{{ icon('layers') }}</span>حملات مكتشفة</div>
+    <div class="val" data-count="{{ campaigns }}">0</div><div class="sub">مواقع مرتبطة ببنية مشتركة</div></div>
+</div>
+
+<div class="grid g3 mt">
+  <div class="card span2"><h3>{{ icon('clock') }}الفحوصات اليومية (آخر 14 يومًا)</h3><div class="chart"><canvas id="daily"></canvas></div></div>
+  <div class="card"><h3>{{ icon('grid') }}توزيع الأحكام</h3><div class="chart"><canvas id="pie"></canvas></div></div>
+</div>
+
+<div class="grid g3 mt">
+  <div class="card span2"><h3>{{ icon('link') }}آخر الفحوصات<a class="end" href="{{ url_for('pages.scan') }}">الكل ←</a></h3>{{ scan_rows(o.recent) }}</div>
+  <div class="card"><h3>{{ icon('bolt') }}الأحداث المباشرة <span class="end live"><i></i>تحديث كل 20 ث</span></h3>
+    <div id="feed">{{ empty('في انتظار الأحداث…') }}</div></div>
+</div>
+
+<div class="grid g3 mt">
+  <div class="card"><h3>{{ icon('cpu') }}نموذج الروابط (مدرَّب بالفريق) {{ status('model') }}</h3>
+  {% if model %}
+  <dl class="kv"><dt>النموذج</dt><dd class="mono">{{ model.model }} · {{ model.version }}</dd>
+  <dt>ROC-AUC (اختبار)</dt><dd><b>{{ '%.4f'|format(model.test.roc_auc) }}</b></dd>
+  <dt>PR-AUC (اختبار)</dt><dd>{{ '%.4f'|format(model.test.pr_auc) }}</dd>
+  <dt>نسبة الحسم</dt><dd>{{ model.coverage|pct }}</dd>
+  <dt>الدقة عند الحسم</dt><dd>{{ model.decided.accuracy|pct }}</dd>
+  <dt>السمعة</dt><dd>Tranco أعلى {{ model.reputation }}</dd></dl>
+  <div class="bar mt"><i style="width:{{ (model.test.roc_auc*100)|round(1) }}%"></i></div>
+  <p class="small muted mt-s">مجموعة اختبار مقفلة: دومينات لم يرها النموذج أثناء التدريب.</p>
+  {% else %}<p class="muted">ملفات النموذج غير موجودة.</p>{% endif %}</div>
+  <div class="card"><h3>{{ icon('globe') }}أكثر الدومينات استهدافًا</h3>
+    <div class="tbl"><table><tr><th>الدومين</th><th>فحوصات</th><th>أعلى درجة</th></tr>
+    {% for d in o.top_domains %}<tr><td class="mono">{{ d.reg_domain }}</td><td>{{ d.n }}</td><td>{{ d.s }}</td></tr>
+    {% else %}<tr><td colspan="3">{{ empty('لا توجد دومينات خطرة بعد.', 'check') }}</td></tr>{% endfor %}</table></div></div>
+  <div class="card"><h3>{{ icon('target') }}هدف الهجوم {{ status('proto') }}</h3>
+    {% set mx = (o.intents[0][1] if o.intents else 1) %}
+    {% for name, n in o.intents %}<div class="small mb"><div class="row"><span>{{ name }}</span><b class="end">{{ n }}</b></div>
+      <div class="bar mt-s"><i style="width:{{ (n / mx * 100)|round }}%"></i></div></div>
+    {% else %}{{ empty('لا توجد بيانات بعد.') }}{% endfor %}</div>
+</div>
+
+<div class="card mt"><h3>{{ icon('layers') }}حالة مكونات المنصة</h3>
+<div class="tbl"><table><tr><th>المكوّن</th><th>الحالة</th><th>ما يفعله الآن</th></tr>
+<tr><td>نموذج الروابط + سمعة الدومين</td><td>{{ status('model') }}</td><td>نموذج هجين مدرَّب بالفريق، مُعايَر، بقرار ثلاثي (تصيد / سليم / غير متأكد)</td></tr>
+<tr><td>كشف تقليد الدومين (Typosquatting / Homoglyph)</td><td>{{ status('built') }}</td><td>مسافة تحرير + حروف متشابهة الشكل + punycode مقابل العلامات وأشهر المواقع</td></tr>
+<tr><td>البنية التحتية + Certificate Transparency</td><td>{{ status('built') }}</td><td>DNS، RDAP (عمر الدومين)، شهادة TLS، مالك الـ IP، سجلات crt.sh</td></tr>
+<tr><td>استخبارات التهديدات</td><td>{{ status('built') }}</td><td>OpenPhish + Phishing.Database مع تحديث تلقائي كل 6 ساعات</td></tr>
+<tr><td>تحليل البريد (EML)</td><td>{{ status('built') }}</td><td>SPF / DKIM / DMARC حقيقي، الانتحال، المرفقات، الروابط عبر محرك الفحص</td></tr>
+<tr><td>تحليل الملفات + YARA</td><td>{{ status('built') }}</td><td>تحليل ساكن (PE / Office / PDF / سكربت / أرشيف) — لا يتم تشغيل أي ملف</td></tr>
+<tr><td>QR (Quishing)</td><td>{{ status('built') }}</td><td>فك الرمز داخل المتصفح ثم فحص الرابط بالمحرك الكامل</td></tr>
+<tr><td>الحوادث، الحملات، خريطة التهديدات، الصيد، المستخدمون، STIX/CSV، REST API</td><td>{{ status('built') }}</td><td>مخزنة في قاعدة البيانات المحلية</td></tr>
+<tr><td>نموذج المحتوى المدرَّب + SHAP</td><td>{{ status('model') }}</td><td>16 خاصية من هيكل الصفحة، أشجار معززة مدرّبة بالفريق، شرح SHAP لكل فحص — <a href="{{ url_for('pages.lab') }}">مختبر النماذج</a></td></tr>
+<tr><td>الدمج المتعلَّم + Conformal Prediction</td><td>{{ status('model') }}</td><td>دمج الرابط والمحتوى بانحدار لوجستي، وقرار «غير محسوم» بضمان تغطية 95%</td></tr>
+<tr><td>الاختبارات الهجومية (Adversarial)</td><td>{{ status('built') }}</td><td>هجوم الصفحة المنسوخة وتعديلات الروابط — النتائج في مختبر النماذج</td></tr>
+<tr><td>أدلة السلوك في الصفحة</td><td>{{ status('built') }}</td><td>تسريب البيانات، النماذج الخارجية، التحويلات، iframe مخفي، JS مموّه</td></tr>
+<tr><td>هدف الهجوم + المساعد الذكي</td><td>{{ status('proto') }}</td><td>قواعد على الأدلة؛ نموذج لغوي محلي (Ollama) اختياري</td></tr>
+<tr><td>Computer Vision / OCR / Visual Brand</td><td>{{ status('plan') }}</td><td>قيد التدريب — لا تُعرض أي نتائج لها حتى تكتمل وتُختبر</td></tr>
+</table></div></div>
+{% endblock %}
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+const daily={{ o.daily|tojson }}, byv={{ o.by_verdict|tojson }};
+const C={Dangerous:'#e5484d',Suspicious:'#f2a20c',Safe:'#12b76a',Unknown:'#8a9bb8'};
+const AR={Dangerous:'خطير',Suspicious:'مشبوه',Safe:'آمن',Unknown:'غير محسوم'};
+let charts=[];
+function draw(){
+  charts.forEach(c=>c.destroy());charts=[];
+  if(!window.Chart)return;
+  const dark=document.documentElement.dataset.theme==='dark',tc=dark?'#9fb4d8':'#6a7c9f',gc=dark?'rgba(120,170,255,.1)':'rgba(120,160,230,.18)';
+  Chart.defaults.font.family='"IBM Plex Sans Arabic",sans-serif';Chart.defaults.color=tc;
+  const days=[...new Set(daily.map(r=>r.d))];
+  charts.push(new Chart(document.getElementById('daily'),{type:'bar',data:{labels:days,datasets:Object.keys(C).map(v=>({label:AR[v],
+    data:days.map(d=>(daily.find(r=>r.d===d&&r.verdict===v)||{n:0}).n),backgroundColor:C[v],borderRadius:8,maxBarThickness:34}))},
+    options:{maintainAspectRatio:false,animation:{duration:1100,easing:'easeOutQuart'},plugins:{legend:{position:'bottom',rtl:true,labels:{usePointStyle:true}}},
+    scales:{x:{stacked:true,grid:{display:false},reverse:true},y:{stacked:true,beginAtZero:true,grid:{color:gc},ticks:{precision:0}}}}}));
+  const keys=Object.keys(byv);
+  charts.push(new Chart(document.getElementById('pie'),{type:'doughnut',data:{labels:keys.map(k=>AR[k]||k),
+    datasets:[{data:keys.map(k=>byv[k]),backgroundColor:keys.map(k=>C[k]||'#8db8ff'),borderWidth:3,borderColor:dark?'#0d1f42':'#fff',hoverOffset:10}]},
+    options:{maintainAspectRatio:false,cutout:'68%',animation:{animateRotate:true,duration:1200},plugins:{legend:{position:'bottom',rtl:true,labels:{usePointStyle:true}}}}}));
+}
+window.onTheme=draw;draw();
+const KIND={scan:['link','رابط','/scan/'],email:['mail','بريد','/email/'],file:['file','ملف','/files/']};
+function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+async function live(){try{const r=await fetch('{{ url_for("pages.live_json") }}');if(!r.ok)return;const d=await r.json();
+  [['k-scans',d.scans],['k-danger',d.dangerous],['k-inc',d.open_incidents],['k-ioc',d.iocs]].forEach(([id,v])=>{const e=document.getElementById(id);
+    if(e&&+e.dataset.count!==v){e.dataset.count=v;countUp(e)}});
+  document.getElementById('feed').innerHTML=d.events.length?d.events.map(e=>{const k=KIND[e.kind];return `<div class="feed-item"><span class="ico"><svg><use href="#i-${k[0]}"/></svg></span>
+    <a class="trunc mono" style="max-width:190px" href="${k[2]}${e.id}">${esc(e.label)}</a><span class="badge v-${e.verdict||'Unknown'} end">${AR[e.verdict]||'—'}</span></div>`}).join('')
+    :'<div class="empty">لا توجد أحداث بعد.</div>';}catch(e){}}
+live();setInterval(live,20000);
+</script>
+{% endblock %}

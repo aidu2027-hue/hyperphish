@@ -1,0 +1,39 @@
+{% extends "base.html" %}{% from "_m.html" import verdict, evidence, status, icon, empty %}
+{% block title %}البنية التحتية{% endblock %}{% block heading %}تحقيقات البنية التحتية{% endblock %}
+{% block body %}
+<div class="card"><h3>{{ icon('server') }}تحقيق في دومين {{ status('built') }}</h3>
+<form class="row" method="get" onsubmit="busy(this)"><input name="q" value="{{ q }}" style="flex:1" placeholder="example.com أو رابط" required dir="ltr">
+<label class="chk"><input type="checkbox" name="ct" value="1" {{ 'checked' if request.args.get('ct') or not q }}> Certificate Transparency</label>
+<button class="btn">{{ icon('search') }}تحقيق</button></form>
+<div class="loading" id="loading"><div class="spin"></div>DNS · RDAP · TLS · مالك IP · crt.sh…</div>
+<p class="small muted mt-s">مصادر مجانية فقط: DNS + DNS-over-HTTPS، RDAP (بيانات التسجيل)، شهادة TLS، RDAP للـ IP، وسجلات الشفافية crt.sh.</p></div>
+{% if r %}
+<div class="grid g2 mt">
+  <div class="card"><h3>{{ icon('globe') }}{{ r.reg }}</h3>
+  <dl class="kv"><dt>المضيف</dt><dd class="mono">{{ r.host }}</dd><dt>IP</dt><dd class="mono">{{ r.ip or '—' }}</dd>
+  <dt>الشبكة / الدولة</dt><dd>{{ (r.ip_owner or {}).network or '—' }} {{ (r.ip_owner or {}).country or '' }}</dd>
+  <dt>تاريخ التسجيل</dt><dd>{{ (r.whois.created or '—')[:10] }} ({{ r.whois.age_days if r.whois.age_days is not none else '?' }} يوم)</dd>
+  <dt>المسجِّل</dt><dd>{{ r.whois.registrar or r.whois.error or '—' }}</dd><dt>الانتهاء</dt><dd>{{ (r.whois.expires or '—')[:10] }}</dd>
+  <dt>مُصدر TLS</dt><dd>{{ r.tls.issuer or r.tls.error or '—' }}</dd><dt>صلاحية TLS</dt><dd>{{ r.tls.validity_days or '—' }} يوم، صدرت منذ {{ r.tls.age_days if r.tls.age_days is not none else '?' }} يوم</dd>
+  <dt>NS</dt><dd class="small mono">{{ (r.dns.ns or [])|join(', ') or '—' }}</dd><dt>MX</dt><dd class="small mono">{{ (r.dns.mx or [])|join(', ') or 'لا يوجد' }}</dd>
+  <dt>SPF</dt><dd class="small mono">{{ r.dns.spf or 'لا يوجد' }}</dd></dl></div>
+  <div class="card"><h3>{{ icon('target') }}أدلة البنية التحتية</h3>{{ evidence(r.evidence) }}
+  {% if r.dns.errors %}<p class="small muted mt">ملاحظات: {{ r.dns.errors|join('؛ ') }}</p>{% endif %}</div>
+</div>
+{% if r.ct %}<div class="card mt"><h3>{{ icon('lock') }}Certificate Transparency (crt.sh) {{ status('built') }}</h3>
+{% if r.ct.status == 'ok' %}
+<div class="grid g3"><dl class="kv"><dt>شهادات</dt><dd><b>{{ r.ct.certificates }}</b></dd><dt>أول ظهور</dt><dd>{{ r.ct.first_seen or '—' }}</dd><dt>آخر إصدار</dt><dd>{{ r.ct.last_seen or '—' }}</dd></dl>
+<div><p class="small muted">الجهات المُصدِرة</p>{% for n, c in r.ct.issuers %}<span class="chip">{{ n }} · {{ c }}</span>{% endfor %}</div>
+<div><p class="small muted">نطاقات فرعية مشبوهة</p>{% for n in r.ct.suspicious_subdomains %}<span class="chip mono" style="color:#e5484d">{{ n }}</span>{% else %}<span class="small">لا يوجد</span>{% endfor %}</div></div>
+<p class="small muted mt">النطاقات الفرعية ({{ r.ct.subdomains|length }}):</p><div class="mono small" style="line-height:2">{{ r.ct.subdomains|join(' · ') }}</div>
+{% else %}<p class="muted">crt.sh غير متاح الآن ({{ r.ct.error }}).</p>{% endif %}</div>{% endif %}
+{% endif %}
+<div class="card mt"><h3>{{ icon('clock') }}البنية التحتية لآخر الفحوصات</h3><div class="tbl"><table>
+<tr><th>#</th><th>الدومين</th><th>IP</th><th>الشبكة</th><th>العمر (يوم)</th><th>المسجِّل</th><th>مُصدر TLS</th><th>الحكم</th></tr>
+{% for s in rows %}{% set i = (s.layers or {}).get('infra', {}) %}
+<tr><td><a href="{{ url_for('pages.scan_detail', scan_id=s.id) }}">{{ s.id }}</a></td><td class="mono"><a href="?q={{ s.reg_domain }}&ct=1">{{ s.reg_domain }}</a></td>
+<td class="mono">{% if s.ip %}<a href="{{ url_for('pages.hunt', ip=s.ip) }}">{{ s.ip }}</a>{% else %}—{% endif %}</td>
+<td class="small">{{ (i.get('ip_owner') or {}).get('network') or '—' }}</td><td>{{ (i.get('whois') or {}).get('age_days', '—') }}</td>
+<td class="small">{{ (i.get('whois') or {}).get('registrar') or '—' }}</td><td class="small">{{ (i.get('tls') or {}).get('issuer') or '—' }}</td><td>{{ verdict(s.verdict) }}</td></tr>
+{% else %}<tr><td colspan="8">{{ empty('لا توجد فحوصات بعد.') }}</td></tr>{% endfor %}</table></div></div>
+{% endblock %}

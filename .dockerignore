@@ -1,0 +1,7 @@
+venv/
+.env
+instance/
+ml/data/
+_backup*/
+__pycache__/
+*.pyc

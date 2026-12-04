@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% from "_m.html" import verdict, status, icon, empty %}
+{% block title %}تحليل الملفات{% endblock %}{% block heading %}تحليل الملفات الساكن (Static File Analysis){% endblock %}
+{% block body %}
+<div class="grid g3">
+<div class="card span2"><h3>{{ icon('file') }}ارفع ملفًا مشبوهًا {{ status('built') }}</h3>
+<form method="post" enctype="multipart/form-data" onsubmit="busy(this)">
+  <label class="drop"><input type="file" name="file" required><svg><use href="#i-upload"/></svg>
+  <div><b>اسحب الملف هنا أو اضغط للاختيار</b></div><div class="small muted fname">حتى 20 MB · exe, dll, docx/docm, xls, pdf, zip, js, vbs, ps1, hta, html, lnk…</div></label>
+  <div class="row mt"><button class="btn end">{{ icon('search') }}حلّل الملف</button></div>
+</form>
+<div class="loading" id="loading"><div class="spin"></div>النوع ← البصمات ← الهيكل ← YARA ← VirusTotal (بالـ hash فقط)<div class="scanbar"><i></i></div></div></div>
+<div class="card"><h3>{{ icon('lock') }}أمان التحليل</h3><p class="small">الملف <b>لا يُشغَّل ولا يُفتح ببرنامج آخر</b> ولا يُحفظ على القرص — يُقرأ كبايتات في الذاكرة فقط. لا يُرفع إلى VirusTotal؛ يتم البحث بالـ SHA-256 فقط.</p>
+<p class="small muted">يشمل: الأنواع الحقيقية (Magic bytes)، الامتداد المزدوج وRTLO، رؤوس PE والدوال المستوردة والـ Packers، ماكرو Office والقوالب البعيدة وDDE، JavaScript/Launch في PDF، السكربتات، صفحات HTML لسرقة البيانات، محتوى الأرشيفات، الروابط وعناوين IP، وقواعد YARA.</p></div>
+</div>
+<div class="card mt"><h3>{{ icon('clock') }}الملفات التي تم تحليلها</h3><div class="tbl"><table>
+<tr><th>#</th><th>الوقت</th><th>الملف</th><th>النوع</th><th>الحجم</th><th>SHA-256</th><th>الحكم</th><th>الدرجة</th></tr>
+{% for r in rows %}<tr><td><a href="{{ url_for('pages.file_detail', fid=r.id) }}">{{ r.id }}</a></td><td class="small muted">{{ r.created_at }}</td>
+<td><a href="{{ url_for('pages.file_detail', fid=r.id) }}">{{ r.filename }}</a></td><td class="small">{{ r.ftype }}</td><td class="small">{{ r.size|size }}</td>
+<td class="mono small">{{ r.sha256[:16] }}…</td><td>{{ verdict(r.verdict) }}</td><td>{{ r.score }}</td></tr>
+{% else %}<tr><td colspan="8">{{ empty('لم تُحلَّل ملفات بعد.', 'file') }}</td></tr>{% endfor %}</table></div></div>
+{% endblock %}

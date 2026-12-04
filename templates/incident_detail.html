@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% from "_m.html" import sev, verdict, evidence, icon %}
+{% block title %}حادثة #{{ inc.id }}{% endblock %}{% block heading %}الحادثة #{{ inc.id }}{% endblock %}
+{% block body %}
+<div class="grid g3">
+<div class="card span2"><h3>{{ inc.title }} {{ sev(inc.severity) }} <span class="tag-stat">{{ inc.status|ar }}</span></h3>
+<dl class="kv"><dt>التصنيف</dt><dd>{{ inc.category or '—' }}</dd><dt>تاريخ الإنشاء</dt><dd>{{ inc.created_at }} UTC</dd>
+<dt>المسؤول</dt><dd>{{ inc.assignee or '—' }}</dd><dt>الوصف</dt><dd>{{ inc.description or '—' }}</dd>
+{% if s %}<dt>الفحص المرتبط</dt><dd><a href="{{ url_for('pages.scan_detail', scan_id=s.id) }}">#{{ s.id }}</a> {{ verdict(s.verdict) }} <span class="mono small">{{ s.url }}</span></dd>{% endif %}</dl>
+{% if s %}<h3 class="mt">{{ icon('target') }}الأدلة المجمّعة (Evidence)</h3>{{ evidence(s.evidence) }}
+<div class="row mt"><a class="btn ghost" href="{{ url_for('pages.analyst', scan=s.id) }}">{{ icon('spark') }}تقرير المساعد الذكي</a>
+<a class="btn ghost" href="{{ url_for('pages.report_scan', scan_id=s.id) }}" target="_blank">{{ icon('doc') }}تقرير PDF</a>
+<a class="btn ghost" href="{{ url_for('pages.export', fmt='stix', scan=s.id) }}">{{ icon('download') }}IOCs (STIX)</a></div>{% endif %}
+<h3 class="mt">{{ icon('clock') }}الخط الزمني (Timeline)</h3>
+<div class="timeline">{% for n in notes %}<div class="tl"><div class="when">{{ n.created_at }} · <b>{{ n.author }}</b></div><div>{{ n.text }}</div></div>{% endfor %}</div>
+</div>
+<div class="card"><h3>{{ icon('gear') }}تحديث الحالة وملاحظات المحلل</h3>
+{% if can('analyst') %}
+<form method="post">
+<label class="small muted">الحالة</label><select name="status" class="w100 mb">{% for x in statuses %}<option value="{{ x }}" {{ 'selected' if x==inc.status }}>{{ x|ar }}</option>{% endfor %}</select>
+<label class="small muted">الخطورة</label><select name="severity" class="w100 mb">{% for x in severities %}<option value="{{ x }}" {{ 'selected' if x==inc.severity }}>{{ x|ar }}</option>{% endfor %}</select>
+<label class="small muted">المسؤول</label><input name="assignee" value="{{ inc.assignee or '' }}" class="w100 mb">
+<label class="small muted">ملاحظة</label><textarea name="note" placeholder="ما الذي تم أو وُجد"></textarea>
+<button class="btn mt">حفظ</button></form>
+{% else %}<p class="muted small">صلاحية المشاهدة فقط.</p>{% endif %}</div>
+</div>
+{% endblock %}

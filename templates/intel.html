@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% from "_m.html" import status, icon, empty %}
+{% block title %}استخبارات التهديدات{% endblock %}{% block heading %}استخبارات التهديدات (Threat Intelligence){% endblock %}
+{% block body %}
+<div class="grid g3">
+  <div class="card span2"><h3>{{ icon('radar') }}المصادر {{ status('built') }}<span class="end small muted">تحديث تلقائي كل 6 ساعات</span></h3>
+    <div class="tbl"><table><tr><th>المصدر</th><th>النوع</th><th>عدد المؤشرات</th></tr>
+    {% for r in st.by_source %}<tr><td><b>{{ r.source }}</b></td><td>{{ r.type }}</td><td>{{ r.n }}</td></tr>
+    {% else %}<tr><td colspan="3">{{ empty('لا توجد مؤشرات بعد — حدّث أحد المصادر.') }}</td></tr>{% endfor %}</table></div>
+    {% if can('analyst') %}<div class="row mt">
+      {% for src in sources %}<form method="post" action="{{ url_for('pages.intel_refresh', source=src) }}" onsubmit="busy(this)"><button class="btn ghost sm">{{ icon('download') }}تحديث {{ src }}</button></form>{% endfor %}
+      <form method="post" action="{{ url_for('pages.intel_refresh', source='local') }}"><button class="btn ghost sm">استيراد ملفات OpenPhish المحلية</button></form>
+    </div>{% endif %}
+    <p class="small muted mt-s">يتم تنزيل القوائم فقط — الصفحات المدرجة لا تُفتح أبدًا. كل فحص (رابط/بريد) يُطابق مع هذه المؤشرات.</p>
+  </div>
+  <div class="card"><h3>{{ icon('clock') }}آخر عمليات التحديث</h3>
+    {% for r in st.runs %}<div class="feed-item"><span class="ico">{{ icon('download') }}</span><div><b>{{ r.source }}</b><div class="small muted">{{ r.started_at }}</div></div>
+    <span class="end">{% if r.status=='ok' %}<span class="badge v-Safe">+{{ r.added or 0 }}</span>{% else %}<span class="badge v-Dangerous" title="{{ r.error }}">{{ r.status }}</span>{% endif %}</span></div>
+    {% else %}{{ empty('لا يوجد بعد.') }}{% endfor %}</div>
+</div>
+<div class="card mt"><h3>{{ icon('search') }}البحث في المؤشرات (IOC){% if can('analyst') %}<a class="end btn ghost sm" href="{{ url_for('pages.export', fmt='stix') }}">{{ icon('download') }}تصدير STIX 2.1</a>{% endif %}</h3>
+<form class="row mb" method="get"><input name="q" value="{{ q }}" placeholder="دومين، جزء من رابط، hash…" style="flex:1" dir="ltr"><button class="btn">بحث</button></form>
+<div class="tbl"><table><tr><th>النوع</th><th>القيمة (معطّلة defanged)</th><th>المصدر</th><th>أول ظهور</th><th>آخر ظهور</th></tr>
+{% for i in iocs %}<tr><td><span class="tag-stat">{{ i.type }}</span></td><td class="mono"><span class="trunc" style="max-width:520px">{{ i.value|replace('http','hxxp')|replace('.','[.]') }}</span></td><td>{{ i.source }}</td>
+<td class="small muted">{{ i.first_seen }}</td><td class="small muted">{{ i.last_seen }}</td></tr>
+{% else %}<tr><td colspan="5">{{ empty('لا توجد نتائج.') }}</td></tr>{% endfor %}</table></div></div>
+{% endblock %}

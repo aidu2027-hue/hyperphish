@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% from "_m.html" import scan_rows, icon %}
+{% block title %}فحص الروابط{% endblock %}{% block heading %}فحص الروابط (URL Analysis){% endblock %}
+{% block body %}
+<div class="card"><h3>{{ icon('link') }}فحص رابط عبر جميع الطبقات</h3>
+<form method="post" onsubmit="busy(this)"><input type="hidden" name="full" value="1">
+  <div class="row"><input name="url" placeholder="https://example.com/login" required style="flex:1" dir="ltr">
+  <button class="btn">{{ icon('search') }}ابدأ التحليل</button></div>
+  <div class="row mt-s">
+    <label class="chk"><input type="checkbox" name="infra" checked> البنية التحتية (DNS · RDAP · TLS)</label>
+    <label class="chk"><input type="checkbox" name="vt" checked> VirusTotal</label>
+  </div>
+</form>
+<div class="loading" id="loading"><div class="spin"></div><span>نموذج الرابط ← تقليد الدومين ← محتوى الصفحة ← البنية التحتية ← مصادر التهديد ← VirusTotal</span><div class="scanbar"><i></i></div></div>
+<p class="small muted mt-s">يتم تحميل الصفحة كنص فقط (لا يُنفَّذ JavaScript) مع منع العناوين الداخلية في كل تحويل — آمن على جهاز المحلل.</p>
+</div>
+<div class="card mt"><h3>{{ icon('clock') }}آخر الفحوصات</h3>{{ scan_rows(recent) }}</div>
+{% endblock %}

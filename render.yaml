@@ -1,0 +1,28 @@
+# Render Blueprint — free web service (no credit card). Secrets are filled in the Render dashboard, never in Git.
+services:
+  - type: web
+    name: hyperphish
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: HYPER_PUBLIC
+        value: "1"
+      - key: HYPER_GUESTS
+        value: "1"
+      - key: HYPER_DATA_REPO
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: VT_API_KEY
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: GOOGLE_SITE_VERIFICATION
+        sync: false
+      - key: FLASK_SECRET
+        generateValue: true
+      - key: HYPER_API_KEY
+        generateValue: true

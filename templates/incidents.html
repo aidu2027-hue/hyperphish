@@ -1,0 +1,22 @@
+{% extends "base.html" %}{% from "_m.html" import sev, status as st, icon, empty %}
+{% block title %}الحوادث{% endblock %}{% block heading %}إدارة الحوادث الأمنية{% endblock %}
+{% block body %}
+<div class="grid g3">
+<div class="card span2"><h3>{{ icon('alert') }}الحوادث {{ st('built') }}</h3>
+<div class="tabs"><a class="{{ 'on' if status=='open' }}" href="?status=open">المفتوحة</a><a class="{{ 'on' if status=='all' }}" href="?status=all">السجل الكامل (Historical)</a></div>
+<div class="tbl"><table><tr><th>#</th><th>الخطورة</th><th>العنوان</th><th>التصنيف</th><th>الحالة</th><th>المسؤول</th><th>آخر تحديث (UTC)</th></tr>
+{% for i in rows %}<tr><td><a href="{{ url_for('pages.incident_detail', iid=i.id) }}">{{ i.id }}</a></td><td>{{ sev(i.severity) }}</td>
+<td><a href="{{ url_for('pages.incident_detail', iid=i.id) }}">{{ i.title }}</a></td><td class="small">{{ i.category }}</td><td><span class="tag-stat">{{ i.status|ar }}</span></td>
+<td class="small">{{ i.assignee or '—' }}</td><td class="small muted">{{ i.updated_at }}</td></tr>
+{% else %}<tr><td colspan="7">{{ empty('لا توجد حوادث' ~ (' مفتوحة' if status=='open' else '') ~ '.', 'check') }}</td></tr>{% endfor %}</table></div></div>
+<div class="card"><h3>{{ icon('target') }}حادثة جديدة</h3>
+{% if can('analyst') %}
+<form method="post" action="{{ url_for('pages.incident_new') }}">
+<input name="title" placeholder="عنوان الحادثة" required class="w100 mb">
+<div class="row mb"><select name="severity">{% for s in severities %}<option value="{{ s }}" {{ 'selected' if s=='Medium' }}>{{ s|ar }}</option>{% endfor %}</select>
+<input name="category" placeholder="التصنيف" style="flex:1"></div>
+<textarea name="description" placeholder="الوصف"></textarea><button class="btn mt">إنشاء</button></form>
+{% else %}<p class="muted small">صلاحية المشاهدة فقط.</p>{% endif %}
+<p class="small muted mt">الفحوصات الخطيرة ومطابقات مصادر التهديد والبريد/الملفات الخطيرة تفتح حادثة تلقائيًا.</p></div>
+</div>
+{% endblock %}

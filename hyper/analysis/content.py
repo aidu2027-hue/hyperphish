@@ -1,0 +1,255 @@
+"""Layer: page content + behaviour (static fetch, no JavaScript is executed).
+
+The page is downloaded with plain HTTP requests, never rendered, so nothing on the
+page can run on this machine. Every redirect hop is checked against private/internal
+addresses (SSRF protection). The output is a list of OBSERVED facts (evidence) and a
+rule-based score. The team-trained content model replaces the score in week 2.
+"""
+
+import hashlib
+import ipaddress
+import re
+import socket
+from urllib.parse import urljoin, urlparse
+
+import requests
+from bs4 import BeautifulSoup
+
+from .. import config
+
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+      "Chrome/124.0 Safari/537.36")
+MAX_BYTES = 3 * 1024 * 1024
+MAX_HOPS = 6
+TIMEOUT = 12
+
+BRANDS = {
+    "paypal": "paypal.com", "apple": "apple.com", "icloud": "icloud.com", "microsoft": "microsoft.com",
+    "office 365": "office.com", "outlook": "outlook.com", "onedrive": "live.com", "google": "google.com",
+    "gmail": "google.com", "facebook": "facebook.com", "instagram": "instagram.com", "whatsapp": "whatsapp.com",
+    "netflix": "netflix.com", "amazon": "amazon.com", "ebay": "ebay.com", "chase": "chase.com",
+    "wells fargo": "wellsfargo.com", "citibank": "citi.com", "hsbc": "hsbc.com", "dhl": "dhl.com",
+    "fedex": "fedex.com", "usps": "usps.com", "adobe": "adobe.com", "dropbox": "dropbox.com",
+    "docusign": "docusign.com", "linkedin": "linkedin.com", "yahoo": "yahoo.com", "binance": "binance.com",
+    "coinbase": "coinbase.com", "metamask": "metamask.io", "steam": "steampowered.com", "roblox": "roblox.com",
+    "telegram": "telegram.org", "spotify": "spotify.com", "aramex": "aramex.com", "vodafone": "vodafone.com",
+}
+EXFIL_PATTERNS = {
+    "api.telegram.org/bot": "يرسل البيانات إلى بوت Telegram",
+    "discord.com/api/webhooks": "يرسل البيانات إلى Discord webhook",
+    "discordapp.com/api/webhooks": "يرسل البيانات إلى Discord webhook",
+    "formspree.io": "يرسل النموذج إلى خدمة نماذج خارجية (Formspree)",
+    "submit-form.com": "يرسل النموذج إلى خدمة نماذج خارجية",
+    "getform.io": "يرسل النموذج إلى خدمة نماذج خارجية (Getform)",
+    "ngrok": "يتصل بخدمة أنفاق (ngrok)",
+}
+OBFUSCATION = [r"eval\s*\(\s*atob\s*\(", r"eval\s*\(\s*unescape\s*\(", r"document\.write\s*\(\s*unescape\s*\(",
+               r"String\.fromCharCode\s*\((?:\s*\d+\s*,){20,}", r"\\x[0-9a-f]{2}(?:\\x[0-9a-f]{2}){40,}"]
+CARD_HINTS = ("cardnumber", "card_number", "cc-number", "ccnumber", "cvv", "cvc", "card-number", "expiry",
+              "exp-date", "expdate", "cc-exp", "securitycode")
+OTP_HINTS = ("otp", "one-time", "verification code", "2fa", "sms code", "pin")
+LOGIN_WORDS = ("sign in", "log in", "login", "password", "verify your", "confirm your", "account suspended",
+               "unusual activity", "update your payment", "تسجيل الدخول", "كلمة المرور")
+
+
+class BlockedTarget(Exception):
+    pass
+
+
+def is_internal_host(host):
+    """True if the host resolves to this machine or a private network."""
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except socket.gaierror:
+        return False
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+            return True
+    return False
+
+
+def fetch(url):
+    """Follow redirects by hand, checking every hop. -> (final_url, status, html, chain)."""
+    chain, current = [], url
+    session = requests.Session()
+    for _ in range(MAX_HOPS):
+        host = urlparse(current).hostname or ""
+        if is_internal_host(host):
+            raise BlockedTarget(f"{host} يشير إلى عنوان داخلي")
+        r = session.get(current, headers={"User-Agent": UA}, timeout=TIMEOUT, allow_redirects=False, stream=True)
+        chain.append({"url": current, "status": r.status_code})
+        if r.is_redirect or r.status_code in (301, 302, 303, 307, 308):
+            nxt = r.headers.get("Location")
+            r.close()
+            if not nxt:
+                break
+            current = urljoin(current, nxt)
+            continue
+        body = r.raw.read(MAX_BYTES, decode_content=True)
+        r.close()
+        enc = r.encoding or "utf-8"
+        return current, r.status_code, body.decode(enc, errors="replace"), chain
+    return current, chain[-1]["status"] if chain else 0, "", chain
+
+
+def _reg(host, find_domain):
+    return find_domain(host)[0] if host else ""
+
+
+def analyze(url, find_domain):
+    out = {"layer": "content", "status": "ok", "facts": {}, "evidence": [], "score": 0, "verdict": "موقع آمن",
+           "method": "قواعد (نموذج المحتوى المدرَّب: قيد التطوير)"}
+    try:
+        if is_internal_host(urlparse(url).hostname or ""):        # first hop (every redirect is checked in fetch)
+            raise BlockedTarget(f"{urlparse(url).hostname} يشير إلى عنوان داخلي")
+        final_url, code, html, chain = fetch(url)
+    except BlockedTarget as e:
+        out.update(status="skipped", verdict="تم التخطي", reason=f"لم يتم الجلب: {e} (حماية الخادم).")
+        return out
+    except Exception as e:
+        out.update(status="unavailable", verdict="تعذّر الوصول للموقع",
+                   reason=f"تعذّر تحميل الصفحة ({type(e).__name__}).")
+        return out
+
+    page_host = (urlparse(final_url).hostname or "").lower()
+    start_reg = _reg((urlparse(url).hostname or "").lower(), find_domain)
+    page_reg = _reg(page_host, find_domain)
+    f = out["facts"]
+    f.update(final_url=final_url, http_status=code, redirects=len(chain) - 1, redirect_chain=chain,
+             cross_domain_redirect=bool(start_reg and page_reg and start_reg != page_reg), html_bytes=len(html))
+    if code >= 400 or len(html) < 200:
+        out.update(status="unavailable", verdict="تعذّر الوصول للموقع",
+                   reason=f"الخادم ردّ بـ HTTP {code} وحجم {len(html)} بايت.")
+        return out
+
+    soup = BeautifulSoup(html, "html.parser")
+    text = re.sub(r"\s+", " ", soup.get_text(" ")).strip()
+    low = text.lower()
+    raw_low = html.lower()
+    title = (soup.title.string or "").strip() if soup.title and soup.title.string else ""
+    f["title"] = title[:200]
+    f["lang"] = (soup.html.get("lang") if soup.html else None) or ""
+    f["text_chars"] = len(text)
+
+    # ---- forms and inputs
+    forms = soup.find_all("form")
+    pw = soup.find_all("input", {"type": "password"})
+    ext_forms, mail_forms = [], 0
+    for form in forms:
+        action = (form.get("action") or "").strip()
+        if action.lower().startswith("mailto:"):
+            mail_forms += 1
+            continue
+        if not action or action.startswith(("#", "javascript:")):
+            continue
+        ah = (urlparse(urljoin(final_url, action)).hostname or "").lower()
+        if ah and _reg(ah, find_domain) != page_reg:
+            ext_forms.append({"action_host": ah, "has_password": form.find("input", {"type": "password"}) is not None})
+    inputs = soup.find_all("input")
+
+    def attrs(i):
+        return " ".join(str(i.get(a, "")) for a in ("name", "id", "placeholder", "autocomplete", "aria-label")).lower()
+
+    card = sum(1 for i in inputs if any(h in attrs(i) for h in CARD_HINTS))
+    otp = sum(1 for i in inputs if any(h in attrs(i) for h in OTP_HINTS))
+    f.update(forms=len(forms), password_fields=len(pw), external_forms=len(ext_forms),
+             external_login_forms=sum(1 for x in ext_forms if x["has_password"]), mailto_forms=mail_forms,
+             card_fields=card, otp_fields=otp, external_form_hosts=sorted({x["action_host"] for x in ext_forms})[:5])
+
+    # ---- frames, scripts, redirects in page
+    iframes = soup.find_all("iframe")
+    hidden_if = sum(1 for i in iframes if re.search(r"display\s*:\s*none|visibility\s*:\s*hidden|width\s*=\s*[\"']?0",
+                                                     str(i).lower()))
+    scripts = soup.find_all("script")
+    ext_scripts = sum(1 for s in scripts if s.get("src") and
+                      _reg((urlparse(urljoin(final_url, s["src"])).hostname or ""), find_domain) != page_reg)
+    meta_refresh = bool(soup.find("meta", attrs={"http-equiv": re.compile("refresh", re.I)}))
+    js_redirect = bool(re.search(r"(window|document|top)\.location(\.href)?\s*=|location\.replace\s*\(", raw_low))
+    obf = [p for p in OBFUSCATION if re.search(p, html, re.I)]
+    exfil = sorted({desc for pat, desc in EXFIL_PATTERNS.items() if pat in raw_low})
+    f.update(iframes=len(iframes), hidden_iframes=hidden_if, scripts=len(scripts), external_scripts=ext_scripts,
+             meta_refresh=meta_refresh, js_redirect=js_redirect, obfuscation_patterns=len(obf), exfil_endpoints=exfil)
+
+    # ---- links
+    links = soup.find_all("a")
+    hrefs = [(a.get("href") or "").strip() for a in links]
+    dead = sum(1 for h in hrefs if h in ("", "#", "#!") or h.lower().startswith("javascript:void"))
+    ext_links = sum(1 for h in hrefs if h.startswith("http") and _reg((urlparse(h).hostname or ""), find_domain)
+                    not in ("", page_reg))
+    f.update(links=len(links), dead_link_ratio=round(dead / len(links), 3) if links else 0.0,
+             external_link_ratio=round(ext_links / len(links), 3) if links else 0.0)
+
+    # ---- brand shown on the page vs the real owner
+    head = (title + " " + low[:3000]).lower()
+    shown = sorted({b for b in BRANDS if re.search(r"(?<![a-z])" + re.escape(b) + r"(?![a-z])", head)})
+    not_owner = [b for b in shown if not page_reg.endswith(BRANDS[b]) and BRANDS[b].split(".")[0] not in page_reg]
+    f.update(brands_on_page=shown, brands_not_owner=not_owner,
+             login_words=sum(low.count(w) for w in LOGIN_WORDS))
+
+    # ---- fingerprint of the page structure (for campaign detection)
+    tags = [t.name for t in soup.find_all(True)][:600]
+    form_sig = "|".join(sorted(i.get("type", "text") + ":" + str(i.get("name", ""))[:20] for i in inputs))[:800]
+    out["fingerprint"] = hashlib.sha1(("/".join(tags) + "#" + form_sig).encode()).hexdigest()[:16]
+
+    # ---- team-trained content model (content-v1) + SHAP explanation
+    try:
+        from . import content_model
+        if content_model.available():
+            feats = content_model.features(soup, html, final_url, lambda h: _reg(h, find_domain))
+            out["model"] = content_model.predict(feats)
+    except Exception as e:  # the rule evidence still works without the model
+        out["model"] = {"error": type(e).__name__}
+
+    # ---- evidence + rule-based score
+    ev, score = [], 0
+
+    def add(kind, sev, desc, pts):
+        nonlocal score
+        ev.append({"type": kind, "severity": sev, "description": desc, "observed_in": "page"})
+        score += pts
+
+    if exfil:
+        add("exfiltration_endpoint", "critical", "كود الصفحة " + "؛ ".join(exfil) + ".", 45)
+    if f["external_login_forms"]:
+        add("external_login_form", "high", "نموذج تسجيل دخول يرسل كلمة المرور إلى موقع آخر: "
+            + ", ".join(f["external_form_hosts"]) + ".", 35)
+    if not_owner and (f["password_fields"] or card):
+        add("brand_impersonation_text", "high", "الصفحة تقدّم نفسها على أنها " + "، ".join(not_owner)
+            + " وتطلب بيانات الدخول، لكن الموقع لا يتبع هذه العلامة التجارية.", 35)
+    elif not_owner:
+        add("brand_mention", "low", "الصفحة تذكر " + "، ".join(not_owner) + " (وهي ليست مالكة الموقع).", 5)
+    if card:
+        add("card_fields", "high", f"الصفحة تطلب بيانات بطاقة دفع ({card} حقل).", 20)
+    if f["password_fields"]:
+        add("password_field", "medium", f"الصفحة تحتوي على {f['password_fields']} حقل كلمة مرور.", 10)
+    if otp:
+        add("otp_fields", "medium", "الصفحة تطلب رمز تحقق لمرة واحدة (OTP).", 10)
+    if mail_forms:
+        add("mailto_form", "medium", "نموذج يرسل بياناته بالبريد (mailto:)، وهو أسلوب شائع في أدوات التصيد.", 15)
+    if hidden_if:
+        add("hidden_iframe", "medium", f"{hidden_if} إطار iframe مخفي.", 15)
+    if obf:
+        add("obfuscated_script", "medium", "الصفحة تحتوي على JavaScript مُموّه (obfuscated).", 15)
+    if f["cross_domain_redirect"]:
+        add("cross_domain_redirect", "medium", f"الرابط أعاد التوجيه إلى موقع آخر ({page_reg}).", 10)
+    if meta_refresh or js_redirect:
+        add("client_redirect", "low", "الصفحة تعيد توجيه المتصفح تلقائيًا (meta refresh / JavaScript).", 5)
+    if links and f["dead_link_ratio"] > 0.6 and len(links) >= 5 and f["password_fields"]:
+        add("dead_links", "medium", f"{int(f['dead_link_ratio'] * 100)}% من الروابط لا تؤدي لأي مكان بينما تطلب الصفحة كلمة مرور "
+                                    "(صفحة دخول منسوخة).", 10)
+
+    if config.USE_BERT and text:
+        try:
+            from content_analyzer import ai_phishing_score
+            flagged, conf = ai_phishing_score(text.lower())
+            f["bert"] = {"phishing": bool(flagged), "score": round(float(conf), 3)}
+            if flagged and (f["password_fields"] or card or f["external_login_forms"]):
+                add("language_model", "low", f"نموذج BERT الجاهز (pre-trained) يصنّف النص كتصيد ({conf:.0%}) مع وجود حقول بيانات دخول.", 10)
+        except Exception as e:
+            f["bert"] = {"error": type(e).__name__}
+
+    out["evidence"] = ev
+    out["score"] = min(score, 100)
+    out["verdict"] = ("موقع خطير" if score >= 60 else "موقع مشبوه" if score >= 30 else "موقع آمن")
+    return out

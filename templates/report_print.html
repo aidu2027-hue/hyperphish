@@ -1,0 +1,31 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>تقرير الفحص #{{ s.id }}</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap" rel="stylesheet">
+<style>body{font:13.5px/1.75 "IBM Plex Sans Arabic",Tahoma,sans-serif;color:#0c1a3a;max-width:880px;margin:28px auto;padding:0 22px}
+.head{display:flex;align-items:center;gap:14px;padding:18px 20px;border-radius:18px;color:#fff;background:linear-gradient(135deg,#2f6bff,#18c3ef)}
+.head h1{font-size:19px;margin:0}.head div{font-size:12px;opacity:.9}
+h2{font-size:15px;margin:22px 0 8px;color:#2f6bff;border-bottom:2px solid #d9ebff;padding-bottom:4px}
+table{width:100%;border-collapse:collapse}td,th{border:1px solid #d6e4fa;padding:6px 10px;text-align:right;vertical-align:top}th{background:#f1f7ff;width:190px;font-weight:600}
+.v{font-weight:700;padding:2px 12px;border-radius:12px;color:#fff;background:{{ {'Dangerous':'#e5484d','Suspicious':'#f2a20c','Safe':'#12b76a'}.get(s.verdict,'#8a9bb8') }}}
+pre{white-space:pre-wrap;font:inherit;background:#f4f8ff;padding:14px;border-radius:12px}.ltr{direction:ltr;unicode-bidi:embed;word-break:break-all}.muted{color:#6a7c9f}
+@media print{.np{display:none}body{margin:0}}</style></head><body>
+<button class="np" onclick="print()" style="float:left;padding:8px 16px;border-radius:10px;border:0;background:#2f6bff;color:#fff;font:inherit;cursor:pointer">حفظ كـ PDF</button>
+<div class="head"><div><h1>Hyper Phishing Detection — تقرير الفحص #{{ s.id }}</h1><div>{{ s.created_at }} UTC · تقرير مُولَّد تلقائيًا من الأدلة المخزنة</div></div></div>
+{% set V = {'Dangerous':'خطير','Suspicious':'مشبوه','Safe':'آمن','Unknown':'غير محسوم'} %}
+<h2>الحكم</h2>
+<table><tr><th>الرابط</th><td class="ltr">{{ s.url|replace('http','hxxp')|replace('.','[.]') if s.verdict in ('Dangerous','Suspicious') else s.url }}</td></tr>
+<tr><th>الحكم / الدرجة</th><td><span class="v">{{ V.get(s.verdict, s.verdict) }}</span> &nbsp; {{ s.score }} / 100</td></tr>
+<tr><th>نموذج الرابط</th><td>{{ (L.url.decision or '')|ar }} ({{ L.url.prob_phishing|pct }}) · {{ L.url.model_version }}</td></tr>
+<tr><th>محتوى الصفحة</th><td>{{ L.content.verdict }}{% if L.content.score is defined %} ({{ L.content.score }} نقطة){% endif %}</td></tr>
+<tr><th>VirusTotal</th><td>{% if L.vt.status=='ok' %}{{ L.vt.malicious }} ضار / {{ L.vt.engines }} محرك{% else %}{{ L.vt.note }}{% endif %}</td></tr>
+<tr><th>مصادر التهديد</th><td>{{ (L.intel.hits or [])|map(attribute='source')|unique|join('، ') or 'غير مُدرج' }}</td></tr>
+<tr><th>هدف الهجوم</th><td>{{ (L.intent.labels or [])|map(attribute='name')|join('، ') or '—' }} <span class="muted">({{ L.intent.method }})</span></td></tr></table>
+<h2>الأدلة</h2>
+<table>{% for e in s.evidence %}<tr><th>{{ (e.observed_in or '')|ar }} · {{ (e.severity or '')|ar }}</th><td>{{ e|ev_ar }}</td></tr>{% else %}<tr><td>لا توجد أدلة.</td></tr>{% endfor %}</table>
+<h2>خطوات القرار</h2>
+<table>{% for st in s.summary %}<tr><th>{{ st.layer }}</th><td>{{ st.text }}</td></tr>{% endfor %}</table>
+<h2>البنية التحتية</h2>{% set i = L.infra %}
+<table><tr><th>IP / الشبكة</th><td>{{ s.ip or '—' }} {{ (i.ip_owner or {}).network or '' }}</td></tr>
+<tr><th>تسجيل الدومين</th><td>{{ ((i.whois or {}).created or '—')[:10] }} · {{ (i.whois or {}).registrar or '' }}</td></tr>
+<tr><th>شهادة TLS</th><td>{{ (i.tls or {}).issuer or '—' }}</td></tr></table>
+<h2>تقرير المحلل</h2><pre>{{ a.text }}</pre><p class="muted">المحرك: {{ a.engine }}</p>
+</body></html>

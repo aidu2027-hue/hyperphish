@@ -1,0 +1,488 @@
+"""HTML pages of the platform."""
+
+import json
+import sys
+from urllib.parse import urlparse
+
+from flask import (Blueprint, Response, abort, flash, g, jsonify, redirect, render_template, request, url_for)
+
+from .. import config, db
+from ..analysis import content_model, infra, url_layer
+from ..services import feeds, graph, intake, reports, scanner
+
+bp = Blueprint("pages", __name__)
+
+NAV = [  # (group, endpoint, label, icon, badge_key)
+    ("الرئيسية", "overview", "لوحة التحكم", "grid", "alerts"),
+    ("التحليل", "scan", "فحص الروابط", "link", None),
+    ("التحليل", "content", "تحليل المحتوى والسلوك", "code", None),
+    ("التحليل", "visual", "التحليل البصري", "eye", None),
+    ("التحليل", "email", "تحليل البريد", "mail", None),
+    ("التحليل", "qr", "تحليل QR", "qr", None),
+    ("التحليل", "files", "تحليل الملفات", "file", None),
+    ("الاستخبارات", "intel", "استخبارات التهديدات", "radar", None),
+    ("الاستخبارات", "infra_page", "البنية التحتية", "server", None),
+    ("الاستخبارات", "campaigns", "الحملات", "layers", None),
+    ("الاستخبارات", "graph_page", "خريطة التهديدات", "share", None),
+    ("العمليات", "incidents", "الحوادث", "alert", "incidents"),
+    ("العمليات", "hunt", "صيد التهديدات", "target", None),
+    ("العمليات", "analyst", "المساعد الأمني الذكي", "spark", None),
+    ("العمليات", "reports_page", "التقارير", "doc", None),
+    ("النظام", "lab", "مختبر النماذج", "cpu", None),
+    ("النظام", "users", "المستخدمون والصلاحيات", "users", None),
+    ("النظام", "settings", "الإعدادات", "gear", None),
+]
+AR = {"Dangerous": "خطير", "Suspicious": "مشبوه", "Safe": "آمن", "Unknown": "غير محسوم",
+      "Critical": "حرجة", "High": "عالية", "Medium": "متوسطة", "Low": "منخفضة",
+      "New": "جديدة", "Investigating": "قيد التحقيق", "Contained": "تم الاحتواء", "Resolved": "تم الحل",
+      "False Positive": "إنذار كاذب", "phishing": "تصيد", "legit": "سليم", "unknown": "غير متأكد",
+      "critical": "حرج", "high": "عالٍ", "medium": "متوسط", "low": "منخفض", "info": "معلومة",
+      "url": "الرابط", "page": "الصفحة", "infra": "البنية التحتية", "infrastructure": "البنية التحتية",
+      "threat_intel": "الاستخبارات", "email": "البريد", "file": "الملف", "lookalike": "تقليد الدومين",
+      "manual": "يدوي", "api": "API", "email_src": "بريد", "qr": "QR", "pass": "نجح", "fail": "فشل",
+      "softfail": "فشل جزئي", "neutral": "محايد", "none": "غير موجود", "permerror": "خطأ دائم"}
+URL_EVIDENCE_AR = {
+    "is_ip": "المضيف عنوان IP وليس اسم دومين.",
+    "has_at": "الرابط يحتوي على '@' قبل المضيف، وهذا قد يخفي الوجهة الحقيقية.",
+    "has_punycode": "المضيف يستخدم punycode (xn--) الذي قد يقلّد حروفًا أخرى.",
+    "brand_not_owner": "يظهر اسم علامة تجارية معروفة، لكن الموقع ليس ملكًا لها.",
+    "is_hosting_platform": "الموقع صفحة فرعية على منصة استضافة مشتركة.",
+    "has_port": "الرابط يستخدم منفذًا (port) صريحًا.",
+    "credential_words_in_host": "اسم المضيف يحتوي على كلمات دخول (login, verify, account...).",
+}
+FACTOR_AR = {
+    "url_len": "طول الرابط", "host_len": "طول اسم المضيف", "path_len": "طول المسار", "query_len": "طول الاستعلام",
+    "n_subdomains": "عدد النطاقات الفرعية", "host_dots": "النقاط في المضيف", "host_hyphens": "الشرطات في المضيف",
+    "host_digits": "الأرقام في المضيف", "host_digit_ratio": "نسبة الأرقام في المضيف", "host_entropy": "عشوائية اسم المضيف",
+    "reg_label_len": "طول اسم الموقع", "suffix_len": "طول الامتداد", "suffix_common": "امتداد شائع (.com/.org)",
+    "is_ip": "المضيف عنوان IP", "has_port": "منفذ صريح", "has_punycode": "punycode (حروف متشابهة)",
+    "is_hosting_platform": "منصة استضافة مشتركة", "path_depth": "عمق المسار", "path_digits": "الأرقام في المسار",
+    "path_digit_ratio": "نسبة الأرقام في المسار", "path_has_file_ext": "المسار ينتهي بملف (.php/.html)",
+    "path_double_slash": "'//' داخل المسار", "n_query_params": "عدد المعاملات", "n_special": "الرموز الخاصة",
+    "has_at": "'@' قبل المضيف", "pct_encoded": "حروف مُرمّزة %", "host_kw_hits": "كلمات دخول في المضيف",
+    "path_kw_hits": "كلمات دخول في المسار", "brand_not_owner": "اسم علامة يستخدمه غير مالكها",
+    "n_tokens": "عدد الكلمات في الرابط", "longest_token": "أطول كلمة في الرابط",
+}
+ICONS = {}
+
+
+@bp.app_template_filter("ar")
+def ar_filter(v):
+    return AR.get(v, v) if isinstance(v, str) else v
+
+
+@bp.app_template_filter("ev_ar")
+def ev_ar(e):
+    if e.get("type") in URL_EVIDENCE_AR and e.get("observed_in") == "url":
+        return URL_EVIDENCE_AR[e["type"]]
+    if e.get("type") == "domain_reputation":
+        return "الدومين المسجّل من أشهر المواقع عالميًا (قائمة Tranco) — سمعة موثوقة."
+    return e.get("description", "")
+
+
+@bp.app_template_filter("factor_ar")
+def factor_ar(f):
+    if f.get("feature") == "char_ngram":
+        return f"نمط حروف «{f.get('value')}»"
+    return FACTOR_AR.get(f.get("feature"), f.get("factor"))
+
+
+@bp.app_context_processor
+def nav():
+    badges = {}
+    if g.get("user"):
+        try:
+            badges = {"incidents": db.one("SELECT COUNT(*) n FROM incidents WHERE status IN ('New','Investigating','Contained')")["n"],
+                      "alerts": reports.alerts_count()}
+        except Exception:
+            badges = {}
+    return {"NAV": NAV, "BADGES": badges}
+
+
+def _u():
+    return (g.get("user") or {}).get("username", "system")
+
+
+def _page(n=50):
+    try:
+        return max(1, min(int(request.args.get("limit", n)), 500))
+    except ValueError:
+        return n
+
+
+# ------------------------------------------------------------------ overview
+@bp.route("/")
+def landing():
+    if g.get("user"):
+        return redirect(url_for("pages.overview"))
+    return render_template("landing.html", model=url_layer.model_info(), lab=content_model.lab_metadata(),
+                           guests=config.GUESTS, site=config.SITE_URL, verify=config.GOOGLE_VERIFY)
+
+
+@bp.route("/healthz")
+def healthz():
+    return {"status": "ok"}
+
+
+@bp.route("/robots.txt")
+def robots():
+    body = "User-agent: *\nAllow: /$\nDisallow: /\n"
+    if config.SITE_URL:
+        body += f"Sitemap: {config.SITE_URL}/sitemap.xml\n"
+    return Response(body, mimetype="text/plain")
+
+
+@bp.route("/sitemap.xml")
+def sitemap():
+    base = config.SITE_URL or request.url_root.rstrip("/")
+    xml = ('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+           f"<url><loc>{base}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url></urlset>")
+    return Response(xml, mimetype="application/xml")
+
+
+_QUOTA = {}
+
+
+def _quota():
+    """Demo accounts: at most 30 analyses per hour (protects the free VirusTotal quota)."""
+    u = g.get("user") or {}
+    if u.get("role") != "demo":
+        return True
+    now = __import__("time").time()
+    q = [t for t in _QUOTA.get(u["id"], []) if now - t < 3600]
+    if len(q) >= 30:
+        flash("الحساب التجريبي وصل للحد (30 تحليل في الساعة). حاول لاحقًا.", "error")
+        return False
+    _QUOTA[u["id"]] = q + [now]
+    return True
+
+
+@bp.route("/lab")
+def lab():
+    return render_template("lab.html", active="lab", c=content_model.lab_metadata(), url=url_layer.model_info())
+
+
+@bp.route("/dashboard")
+def overview():
+    return render_template("overview.html", active="overview", o=reports.overview(),
+                           model=url_layer.model_info(), campaigns=len(graph.campaigns()))
+
+
+# ------------------------------------------------------------------ scanning
+@bp.route("/scan", methods=["GET", "POST"])
+def scan():
+    if request.method == "POST" and not _quota():
+        return redirect(url_for("pages.scan"))
+    if request.method == "POST":
+        raw = request.form.get("url", "")
+        try:
+            full = request.form.get("full") == "1"           # the full form has checkboxes; quick scan does not
+            rec = scanner.scan(raw, source=request.form.get("source") if request.form.get("source") in ("qr",) else "manual",
+                               with_vt=("vt" in request.form) if full else True,
+                               with_infra=("infra" in request.form) if full else True)
+            db.audit(_u(), "فحص رابط", rec["url"])
+        except ValueError as e:
+            flash(str(e), "error")
+            return redirect(url_for("pages.scan"))
+        return redirect(url_for("pages.scan_detail", scan_id=rec["id"]))
+    recent = db.query("SELECT id,created_at,url,verdict,score FROM scans ORDER BY id DESC LIMIT ?", (_page(25),))
+    return render_template("scan.html", active="scan", recent=recent)
+
+
+@bp.route("/scan/<int:scan_id>")
+def scan_detail(scan_id):
+    s = db.get_scan(scan_id) or abort(404)
+    inc = db.one("SELECT * FROM incidents WHERE id=?", (s["incident_id"],)) if s.get("incident_id") else None
+    return render_template("scan_detail.html", active="scan", s=s, L=s["layers"], inc=inc)
+
+
+@bp.route("/scan/<int:scan_id>/incident", methods=["POST"])
+def scan_to_incident(scan_id):
+    s = db.get_scan(scan_id) or abort(404)
+    if s.get("incident_id"):
+        return redirect(url_for("pages.incident_detail", iid=s["incident_id"]))
+    labels = s["layers"].get("intent", {}).get("labels", [])
+    sev = request.form.get("severity", "High" if s["verdict"] == "Dangerous" else "Medium")
+    iid = db.create_incident(f"رابط {AR.get(s['verdict'], s['verdict'])}: {s['host']}", sev,
+                             labels[0]["name"] if labels else "تصيد",
+                             f"فتحه المحلل {_u()} من الفحص #{scan_id} (الدرجة {s['score']}).", scan_id)
+    db.audit(_u(), "فتح حادثة", f"#{iid}")
+    return redirect(url_for("pages.incident_detail", iid=iid))
+
+
+# ------------------------------------------------------------------ layers
+@bp.route("/content")
+def content():
+    rows = db.query("SELECT id,created_at,url,verdict,score,layers FROM scans ORDER BY id DESC LIMIT ?", (_page(),))
+    return render_template("content.html", active="content", rows=rows)
+
+
+@bp.route("/visual")
+def visual():
+    return render_template("visual.html", active="visual")
+
+
+@bp.route("/infra")
+def infra_page():
+    q = (request.args.get("q") or "").strip()
+    result = None
+    if q:
+        url = scanner.normalize(q)
+        if not url:
+            flash("أدخل دومين أو رابط.", "error")
+        else:
+            host = urlparse(url).hostname
+            reg = scanner._finder()(host)[0] or host
+            result = {"host": host, "reg": reg, **infra.analyze(host, reg, urlparse(url).scheme)}
+            if request.args.get("ct"):
+                result["ct"] = infra.ct_lookup(reg)
+    rows = db.query("SELECT id,created_at,host,reg_domain,ip,verdict,layers FROM scans ORDER BY id DESC LIMIT 30")
+    return render_template("infra.html", active="infra", q=q, r=result, rows=rows)
+
+
+# ------------------------------------------------------------------ threat intel
+@bp.route("/intel")
+def intel():
+    q = (request.args.get("q") or "").strip()
+    sql, args = "SELECT * FROM iocs", ()
+    if q:
+        sql, args = "SELECT * FROM iocs WHERE value LIKE ?", (f"%{q}%",)
+    iocs = db.query(sql + " ORDER BY last_seen DESC, id DESC LIMIT ?", (*args, _page(100)))
+    return render_template("intel.html", active="intel", st=feeds.stats(), iocs=iocs, q=q,
+                           sources=list(feeds.FEEDS))
+
+
+@bp.route("/intel/refresh/<source>", methods=["POST"])
+def intel_refresh(source):
+    if source == "local":
+        r = feeds.import_local()
+        flash(f"تم استيراد {r['added']} مؤشر جديد من {r['files']} ملف OpenPhish محلي.", "ok")
+    elif source in feeds.FEEDS:
+        r = feeds.refresh(source)
+        flash(f"{source}: {r['status']} — {r.get('added', 0)} جديد من {r.get('total', 0)}"
+              + (f" ({r['error']})" if r.get("error") else ""), "ok" if r["status"] == "ok" else "error")
+    else:
+        abort(404)
+    return redirect(url_for("pages.intel"))
+
+
+# ------------------------------------------------------------------ campaigns + graph
+@bp.route("/campaigns")
+def campaigns():
+    return render_template("campaigns.html", active="campaigns", groups=graph.campaigns())
+
+
+@bp.route("/graph")
+def graph_page():
+    return render_template("graph.html", active="graph")
+
+
+@bp.route("/graph.json")
+def graph_json():
+    return jsonify(graph.graph(_page(150)))
+
+
+# ------------------------------------------------------------------ incidents
+@bp.route("/incidents")
+def incidents():
+    status = request.args.get("status", "open")
+    if status == "open":
+        rows = db.query("SELECT * FROM incidents WHERE status IN ('New','Investigating','Contained') "
+                        "ORDER BY CASE severity WHEN 'Critical' THEN 0 WHEN 'High' THEN 1 WHEN 'Medium' THEN 2 ELSE 3 END,"
+                        " id DESC")
+    else:
+        rows = db.query("SELECT * FROM incidents ORDER BY id DESC LIMIT 300")
+    return render_template("incidents.html", active="incidents", rows=rows, status=status,
+                           statuses=db.INCIDENT_STATUSES, severities=db.SEVERITIES)
+
+
+@bp.route("/incidents/new", methods=["POST"])
+def incident_new():
+    title = (request.form.get("title") or "").strip()
+    if not title:
+        flash("العنوان مطلوب.", "error")
+        return redirect(url_for("pages.incidents"))
+    iid = db.create_incident(title, request.form.get("severity", "Medium"), request.form.get("category", ""),
+                             request.form.get("description", ""))
+    return redirect(url_for("pages.incident_detail", iid=iid))
+
+
+@bp.route("/incidents/<int:iid>", methods=["GET", "POST"])
+def incident_detail(iid):
+    inc = db.one("SELECT * FROM incidents WHERE id=?", (iid,)) or abort(404)
+    if request.method == "POST":
+        try:
+            db.update_incident(iid, status=request.form.get("status") or inc["status"],
+                               severity=request.form.get("severity") or inc["severity"],
+                               assignee=request.form.get("assignee", inc["assignee"] or ""))
+        except ValueError as e:
+            flash(str(e), "error")
+        note = (request.form.get("note") or "").strip()
+        if note:
+            db.add_note(iid, _u(), note)
+        db.audit(_u(), "تحديث حادثة", f"#{iid}")
+        return redirect(url_for("pages.incident_detail", iid=iid))
+    notes = db.query("SELECT * FROM incident_notes WHERE incident_id=? ORDER BY id", (iid,))
+    scan_rec = db.get_scan(inc["scan_id"]) if inc["scan_id"] else None
+    return render_template("incident_detail.html", active="incidents", inc=inc, notes=notes, s=scan_rec,
+                           statuses=db.INCIDENT_STATUSES, severities=db.SEVERITIES)
+
+
+# ------------------------------------------------------------------ analyst
+@bp.route("/analyst")
+def analyst():
+    sid = request.args.get("scan", type=int)
+    report = None
+    s = None
+    if sid:
+        s = db.get_scan(sid) or abort(404)
+        report = reports.analyst_report(s)
+    risky = db.query("SELECT id,url,verdict,score FROM scans ORDER BY (verdict='Dangerous') DESC, id DESC LIMIT 40")
+    qa = None
+    if sid and request.args.get("q"):
+        qa = {"q": request.args["q"], **reports.answer(s, request.args["q"])}
+    return render_template("analyst.html", active="analyst", report=report, s=s, risky=risky, qa=qa,
+                           llm=reports.ollama_available())
+
+
+# ------------------------------------------------------------------ reports + exports
+@bp.route("/reports")
+def reports_page():
+    rows = db.query("SELECT id,created_at,url,verdict,score FROM scans ORDER BY id DESC LIMIT ?", (_page(100),))
+    return render_template("reports.html", active="reports", rows=rows)
+
+
+@bp.route("/reports/scan/<int:scan_id>")
+def report_scan(scan_id):
+    s = db.get_scan(scan_id) or abort(404)
+    return render_template("report_print.html", s=s, L=s["layers"], a=reports.analyst_report(s))
+
+
+@bp.route("/export/<fmt>")
+def export(fmt):
+    sid = request.args.get("scan", type=int)
+    scans = [db.get_scan(sid)] if sid else db.query("SELECT * FROM scans ORDER BY id DESC LIMIT 2000")
+    scans = [s for s in scans if s]
+    if fmt == "stix":
+        body, mime, name = json.dumps(reports.stix_bundle(scans), indent=2), "application/json", "hyper_iocs_stix.json"
+    elif fmt == "csv":
+        body, mime, name = reports.ioc_csv(scans), "text/csv", "hyper_iocs.csv"
+    else:
+        abort(404)
+    return Response(body, mimetype=mime, headers={"Content-Disposition": f"attachment; filename={name}"})
+
+
+# ------------------------------------------------------------------ settings
+@bp.route("/settings")
+def settings():
+    return render_template("settings.html", active="settings", model=url_layer.model_info(),
+                           vt=bool(config.VT_API_KEY), env_file=config.ENV_FILE, bert=config.USE_BERT,
+                           auto=config.AUTO_INCIDENT, llm=reports.ollama_available(), api_key=config.api_key(),
+                           db_path=config.DB_PATH)
+
+
+# ------------------------------------------------------------------ e-mail / files / QR
+MAX_UPLOAD = 20 * 1024 * 1024
+
+
+def _upload(field):
+    f = request.files.get(field)
+    if not f or not f.filename:
+        return None, None
+    data = f.read(MAX_UPLOAD + 1)
+    if len(data) > MAX_UPLOAD:
+        flash("الملف أكبر من 20 ميجابايت.", "error")
+        return None, None
+    return data, f.filename
+
+
+@bp.route("/email", methods=["GET", "POST"])
+def email():
+    if request.method == "POST" and not _quota():
+        return redirect(url_for("pages.email"))
+    if request.method == "POST":
+        data, name = _upload("eml")
+        if data is None and request.form.get("raw"):
+            data, name = request.form["raw"].encode("utf-8", "ignore"), "pasted.eml"
+        if not data:
+            flash("ارفع ملف ‎.eml أو الصق نص الرسالة كاملًا مع الترويسات.", "error")
+            return redirect(url_for("pages.email"))
+        eid = intake.email(data, _u(), scan_links="links" in request.form, with_vt="vt" in request.form)
+        db.audit(_u(), "تحليل بريد", f"#{eid}")
+        return redirect(url_for("pages.email_detail", eid=eid))
+    rows = db.query("SELECT id,created_at,subject,sender,verdict,score FROM emails ORDER BY id DESC LIMIT 50")
+    return render_template("email.html", active="email", rows=rows)
+
+
+@bp.route("/email/<int:eid>")
+def email_detail(eid):
+    e = db.one("SELECT * FROM emails WHERE id=?", (eid,)) or abort(404)
+    return render_template("email_detail.html", active="email", e=e, r=e["result"])
+
+
+@bp.route("/files", methods=["GET", "POST"])
+def files():
+    if request.method == "POST" and not _quota():
+        return redirect(url_for("pages.files"))
+    if request.method == "POST":
+        data, name = _upload("file")
+        if not data:
+            flash("اختر ملفًا لتحليله.", "error")
+            return redirect(url_for("pages.files"))
+        fid = intake.file(data, name, _u())
+        db.audit(_u(), "تحليل ملف", name)
+        return redirect(url_for("pages.file_detail", fid=fid))
+    rows = db.query("SELECT id,created_at,filename,ftype,size,verdict,score,sha256 FROM files ORDER BY id DESC LIMIT 50")
+    return render_template("files.html", active="files", rows=rows)
+
+
+@bp.route("/files/<int:fid>")
+def file_detail(fid):
+    f = db.one("SELECT * FROM files WHERE id=?", (fid,)) or abort(404)
+    return render_template("file_detail.html", active="files", f=f, r=f["result"])
+
+
+@bp.route("/qr")
+def qr():
+    rows = db.query("SELECT id,created_at,url,verdict,score FROM scans WHERE source='qr' ORDER BY id DESC LIMIT 30")
+    return render_template("qr.html", active="qr", rows=rows)
+
+
+# ------------------------------------------------------------------ threat hunting
+@bp.route("/hunt")
+def hunt():
+    a = request.args
+    where, args = ["1=1"], []
+    if a.get("q"):
+        where.append("(url LIKE ? OR host LIKE ?)")
+        args += [f"%{a['q']}%"] * 2
+    if a.get("ip"):
+        where.append("ip = ?")
+        args.append(a["ip"].strip())
+    if a.get("verdict"):
+        where.append("verdict = ?")
+        args.append(a["verdict"])
+    if a.get("evidence"):
+        where.append("evidence LIKE ?")
+        args.append(f'%"type": "{a["evidence"]}"%')
+    if a.get("fp"):
+        where.append("fingerprint = ?")
+        args.append(a["fp"])
+    if a.get("source"):
+        where.append("source = ?")
+        args.append(a["source"])
+    if a.get("since"):
+        where.append("created_at >= ?")
+        args.append(a["since"])
+    rows = db.query(f"SELECT id,created_at,url,host,reg_domain,ip,verdict,score,source,fingerprint FROM scans "
+                    f"WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT 300", tuple(args)) if len(where) > 1 else []
+    ev_types = sorted({e["type"] for r in db.query("SELECT evidence FROM scans ORDER BY id DESC LIMIT 500")
+                       for e in (r["evidence"] or [])})
+    iocs = db.query("SELECT * FROM iocs WHERE value LIKE ? LIMIT 50", (f"%{a['q']}%",)) if a.get("q") else []
+    return render_template("hunt.html", active="hunt", rows=rows, ev_types=ev_types, a=a, iocs=iocs,
+                           searched=len(where) > 1)
+
+
+@bp.route("/live.json")
+def live_json():
+    return jsonify(reports.live())

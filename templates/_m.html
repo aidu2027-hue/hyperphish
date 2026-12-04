@@ -1,0 +1,17 @@
+{% macro verdict(v) %}<span class="badge v-{{ v or 'Unknown' }}">{{ (v or 'Unknown')|ar }}</span>{% endmacro %}
+{% macro sev(s) %}<span class="badge sev-{{ s }}">{{ s|ar }}</span>{% endmacro %}
+{% macro status(kind) %}{% if kind=='built' %}<span class="st st-built">مكتمل</span>{% elif kind=='model' %}<span class="st st-model">نموذج مدرَّب</span>{% elif kind=='proto' %}<span class="st st-proto">نموذج أولي</span>{% else %}<span class="st st-plan">قيد التطوير</span>{% endif %}{% endmacro %}
+{% macro icon(n) %}<svg><use href="#i-{{ n }}"/></svg>{% endmacro %}
+{% macro empty(text, ic='inbox') %}<div class="empty"><svg><use href="#i-{{ ic }}"/></svg>{{ text }}</div>{% endmacro %}
+{% macro evidence(items) %}
+{% for e in items or [] %}<div class="ev {{ e.severity or 'info' }}"><span class="t">{{ e|ev_ar }}</span><span class="w">{{ (e.observed_in or '')|ar }}</span></div>
+{% else %}{{ empty('لا توجد مؤشرات مشبوهة.', 'check') }}{% endfor %}
+{% endmacro %}
+{% macro gauge(score, v) %}<div class="gauge {{ v }}" data-v="{{ score }}"><svg viewBox="0 0 150 150"><circle class="trk" cx="75" cy="75" r="62"/><circle class="val" cx="75" cy="75" r="62"/></svg>
+<div class="num"><div><b data-count="{{ score }}">{{ score }}</b><span>درجة الخطورة</span></div></div></div>{% endmacro %}
+{% macro scan_rows(rows) %}
+<div class="tbl"><table><tr><th>#</th><th>الوقت (UTC)</th><th>الرابط</th><th>الحكم</th><th>الدرجة</th></tr>
+{% for r in rows %}<tr><td><a href="{{ url_for('pages.scan_detail', scan_id=r.id) }}">{{ r.id }}</a></td><td class="small muted">{{ r.created_at }}</td>
+<td><a class="mono trunc" href="{{ url_for('pages.scan_detail', scan_id=r.id) }}">{{ r.url }}</a></td><td>{{ verdict(r.verdict) }}</td><td>{{ r.score }}</td></tr>
+{% else %}<tr><td colspan="5">{{ empty('لا توجد فحوصات بعد.') }}</td></tr>{% endfor %}</table></div>
+{% endmacro %}

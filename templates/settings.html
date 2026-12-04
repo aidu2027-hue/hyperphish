@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% from "_m.html" import status, icon %}
+{% block title %}الإعدادات{% endblock %}{% block heading %}الإعدادات وحالة النظام{% endblock %}
+{% block body %}
+<div class="grid g2">
+<div class="card"><h3>{{ icon('layers') }}الطبقات</h3><div class="tbl"><table>
+<tr><td>نموذج الروابط</td><td>{{ status('model') if model else status('plan') }}</td><td class="small mono">{{ model.model ~ ' · ' ~ model.version if model else 'ملفات النموذج غير موجودة' }}</td></tr>
+<tr><td>عتبات القرار</td><td></td><td class="small">{% if model and model.decision %}تصيد ≥ {{ model.decision.phishing_if_p_at_least }}، سليم &lt; {{ model.decision.legit_if_p_below }}{% endif %}</td></tr>
+<tr><td>مفتاح VirusTotal</td><td>{% if vt %}<span class="badge v-Safe">محمّل</span>{% else %}<span class="badge v-Dangerous">غير موجود</span>{% endif %}</td>
+<td class="small">{{ 'من ملف ' ~ env_file if env_file else 'أنشئ ملف .env بجانب app.py ويحتوي: VT_API_KEY=المفتاح' }}</td></tr>
+<tr><td>BERT جاهز (pre-trained)</td><td>{{ 'مفعّل' if bert else 'متوقف' }}</td><td class="small">HYPER_USE_BERT=1 في .env (يستهلك ~1.5 GB RAM)</td></tr>
+<tr><td>فتح الحوادث تلقائيًا</td><td>{{ 'مفعّل' if auto else 'متوقف' }}</td><td class="small">HYPER_AUTO_INCIDENT=0 للإيقاف</td></tr>
+<tr><td>تحديث المصادر تلقائيًا</td><td>مفعّل</td><td class="small">كل 6 ساعات (HYPER_FEED_HOURS)</td></tr>
+<tr><td>نموذج لغوي محلي (Ollama)</td><td>{{ 'يعمل' if llm else 'غير مشغّل' }}</td><td class="small">اختياري ومجاني: ollama run llama3.2:3b</td></tr>
+<tr><td>YARA</td><td>{{ status('built') }}</td><td class="small">القواعد في مجلد rules/ — يستخدم yara-python إن وُجد</td></tr>
+</table></div></div>
+<div class="card"><h3>{{ icon('code') }}REST API و إضافة المتصفح</h3>
+{% if can('admin') %}<p class="small">ترويسة <code>X-API-Key</code>: <code class="mono">{{ api_key }}</code></p>{% else %}<p class="small muted">مفتاح الـ API يظهر للمدير فقط.</p>{% endif %}
+<pre class="code">curl -X POST http://127.0.0.1:5000/api/v1/scan \
+  -H "X-API-Key: &lt;key&gt;" -H "Content-Type: application/json" \
+  -d "{\"url\": \"https://example.com\"}"
+
+POST /api/v1/scan · /api/v1/email (eml) · /api/v1/file (file)
+GET  /api/v1/scans · /scans/&lt;id&gt; · /stats · /iocs?q= · /campaigns · /export/stix
+GET/POST /api/v1/incidents · PATCH /api/v1/incidents/&lt;id&gt;</pre>
+<p class="small muted mt-s">حد 10 فحوصات في الدقيقة لكل عميل. إضافة المتصفح في مجلد <code>extension/</code> (Chrome ← Extensions ← Load unpacked).</p>
+<p class="small muted">قاعدة البيانات: <code class="mono">{{ db_path }}</code></p></div>
+</div>
+{% endblock %}

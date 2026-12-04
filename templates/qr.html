@@ -1,0 +1,38 @@
+{% extends "base.html" %}{% from "_m.html" import verdict, status, icon, empty %}
+{% block title %}تحليل QR{% endblock %}{% block heading %}تحليل رموز QR (Quishing){% endblock %}
+{% block body %}
+<div class="grid g3">
+<div class="card span2"><h3>{{ icon('qr') }}ارفع صورة رمز QR أو استخدم الكاميرا {{ status('built') }}</h3>
+<label class="drop"><input type="file" id="qrfile" accept="image/*"><svg><use href="#i-upload"/></svg><div><b>اسحب صورة الرمز هنا أو اضغط للاختيار</b></div><div class="small muted fname">PNG / JPG / لقطة شاشة لرسالة أو ملصق</div></label>
+<div class="row mt"><button class="btn ghost" type="button" onclick="cam()">{{ icon('eye') }}مسح بالكاميرا</button><span id="qrmsg" class="small muted"></span></div>
+<video id="qrv" class="qr-video mt" style="display:none" playsinline></video><canvas id="qrc" style="display:none"></canvas>
+<form method="post" action="{{ url_for('pages.scan') }}" id="qrform" class="mt" style="display:none" onsubmit="busy(this)">
+  <input type="hidden" name="source" value="qr"><input type="hidden" name="full" value="1"><input type="hidden" name="infra" value="1"><input type="hidden" name="vt" value="1">
+  <p class="small">محتوى الرمز:</p><input name="url" id="qrurl" class="w100 mono" dir="ltr" readonly>
+  <div class="row mt"><button class="btn">{{ icon('search') }}افحص الرابط بالمحرك الكامل</button></div></form>
+<div id="qrraw" class="mt"></div>
+</div>
+<div class="card"><h3>{{ icon('lock') }}كيف يعمل؟</h3><p class="small">يُفك الرمز <b>داخل متصفحك</b> (مكتبة jsQR)، ولا يُفتح الرابط. ثم يُرسل الرابط لمحرك الفحص الكامل (النموذج، تقليد الدومين، المحتوى، البنية التحتية، المصادر، VirusTotal) ويُوسم بأنه وصل عبر QR.</p>
+<p class="small muted">Quishing: رموز QR في رسائل البريد والملصقات تُستخدم لتجاوز فلاتر الروابط ونقل الضحية للهاتف.</p></div>
+</div>
+<div class="card mt"><h3>{{ icon('clock') }}روابط وصلت عبر QR</h3><div class="tbl"><table><tr><th>#</th><th>الوقت</th><th>الرابط</th><th>الحكم</th><th>الدرجة</th></tr>
+{% for r in rows %}<tr><td><a href="{{ url_for('pages.scan_detail', scan_id=r.id) }}">{{ r.id }}</a></td><td class="small muted">{{ r.created_at }}</td><td class="mono"><span class="trunc">{{ r.url }}</span></td><td>{{ verdict(r.verdict) }}</td><td>{{ r.score }}</td></tr>
+{% else %}<tr><td colspan="5">{{ empty('لا يوجد بعد.', 'qr') }}</td></tr>{% endfor %}</table></div></div>
+{% endblock %}
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+<script>
+const msg=document.getElementById('qrmsg'),cv=document.getElementById('qrc'),ctx=cv.getContext('2d',{willReadFrequently:true});
+function found(t){const f=document.getElementById('qrform'),raw=document.getElementById('qrraw');
+  if(/^https?:\/\//i.test(t.trim())||/^[a-z0-9.-]+\.[a-z]{2,}(\/|$)/i.test(t.trim())){document.getElementById('qrurl').value=t.trim();f.style.display='';raw.innerHTML='';msg.textContent='تم فك الرمز ✔'}
+  else{f.style.display='none';raw.innerHTML='<div class="ev medium"><span class="t">الرمز لا يحتوي رابط ويب. المحتوى: <span class="mono"></span></span></div>';raw.querySelector('.mono').textContent=t;msg.textContent='تم فك الرمز'}}
+function decode(img){cv.width=img.width||img.videoWidth;cv.height=img.height||img.videoHeight;ctx.drawImage(img,0,0,cv.width,cv.height);
+  const d=ctx.getImageData(0,0,cv.width,cv.height);return window.jsQR?jsQR(d.data,d.width,d.height,{inversionAttempts:'attemptBoth'}):null}
+document.getElementById('qrfile').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;const im=new Image();
+  im.onload=()=>{const r=decode(im);r?found(r.data):(msg.textContent='لم يُعثر على رمز QR في الصورة.')};im.src=URL.createObjectURL(f)});
+async function cam(){const v=document.getElementById('qrv');try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+  v.srcObject=s;v.style.display='';await v.play();msg.textContent='وجّه الكاميرا للرمز…';
+  (function loop(){if(v.readyState===4){const r=decode(v);if(r){s.getTracks().forEach(t=>t.stop());v.style.display='none';found(r.data);return}}requestAnimationFrame(loop)})()}
+  catch(e){msg.textContent='تعذّر الوصول للكاميرا.'}}
+</script>
+{% endblock %}

@@ -1,0 +1,175 @@
+"""Team-trained content model (content-v1), learned fusion and conformal decision.
+
+* Features: 16 page-structure signals (PhiUSIIL definitions) measured on the live HTML.
+* Model: gradient-boosted trees trained by ml/train_content.py, stored as portable JSON (no pickle).
+* Explanation: Shapley values estimated by permutation sampling against a legitimate-page background (SHAP).
+* Fusion: logistic regression over logit(URL model) and logit(content model), trained on out-of-fold scores.
+* Conformal: class-conditional split conformal (alpha = 0.05) -> {phishing} / {legit} / unknown.
+"""
+
+import json
+import os
+import re
+from urllib.parse import urljoin, urlparse
+
+import numpy as np
+
+from .. import config
+
+DIR = os.path.join(config.ROOT, "ml", "models", "content", "v1")
+SOCIAL = ("facebook.com", "twitter.com", "x.com/", "instagram.com", "linkedin.com", "youtube.com", "tiktok.com")
+NAMES_AR = {
+    "HasTitle": "وجود عنوان للصفحة", "HasFavicon": "وجود أيقونة الموقع", "Robots": "وسم robots",
+    "IsResponsive": "تصميم متجاوب (viewport)", "HasDescription": "وصف meta للصفحة", "NoOfPopup": "نوافذ منبثقة",
+    "NoOfiFrame": "عدد iframe", "HasExternalFormSubmit": "نموذج يُرسل لموقع خارجي", "HasSocialNet": "روابط شبكات اجتماعية",
+    "HasSubmitButton": "زر إرسال", "HasHiddenFields": "حقول مخفية", "HasPasswordField": "حقل كلمة مرور",
+    "Bank": "كلمات بنكية", "Pay": "كلمات دفع", "Crypto": "كلمات عملات رقمية", "HasCopyrightInfo": "حقوق النشر ©",
+}
+_M = {}
+
+
+def _load():
+    if not _M:
+        try:
+            for k in ("model_robust", "fusion", "conformal", "metadata"):
+                with open(os.path.join(DIR, f"{k}.json"), encoding="utf-8") as f:
+                    _M[k] = json.load(f)
+            m = _M["model_robust"]
+            m["np"] = [{k: np.array(t[k]) for k in t} for t in m["trees"]]
+        except (OSError, ValueError):
+            _M.clear()
+    return _M
+
+
+def available():
+    return bool(_load())
+
+
+def features(soup, html, page_url, reg_of):
+    """Measure the 16 features on a parsed page. reg_of(host) -> registered domain."""
+    low = html.lower()
+    text = re.sub(r"\s+", " ", soup.get_text(" ")).lower()
+    page_reg = reg_of(urlparse(page_url).hostname or "")
+
+    def meta(name):
+        return 1 if soup.find("meta", attrs={"name": re.compile(f"^{name}$", re.I)}) else 0
+
+    ext_form = 0
+    for fm in soup.find_all("form"):
+        a = (fm.get("action") or "").strip()
+        if a.lower().startswith("http"):
+            h = urlparse(urljoin(page_url, a)).hostname or ""
+            if h and reg_of(h) != page_reg:
+                ext_form = 1
+    inputs = soup.find_all("input")
+    types = [(i.get("type") or "text").lower() for i in inputs]
+    buttons = soup.find_all("button")
+    hrefs = " ".join((a.get("href") or "").lower() for a in soup.find_all("a"))
+    title = soup.title.string.strip() if soup.title and soup.title.string else ""
+    return {
+        "HasTitle": 1 if title else 0,
+        "HasFavicon": 1 if soup.find("link", rel=lambda r: r and "icon" in " ".join(r).lower()) else 0,
+        "Robots": meta("robots"),
+        "IsResponsive": meta("viewport"),
+        "HasDescription": meta("description"),
+        "NoOfPopup": low.count("window.open("),
+        "NoOfiFrame": len(soup.find_all("iframe")),
+        "HasExternalFormSubmit": ext_form,
+        "HasSocialNet": 1 if any(s in hrefs for s in SOCIAL) else 0,
+        "HasSubmitButton": 1 if ("submit" in types or "image" in types or
+                                 any((b.get("type") or "submit").lower() == "submit" for b in buttons)) else 0,
+        "HasHiddenFields": 1 if "hidden" in types else 0,
+        "HasPasswordField": 1 if "password" in types else 0,
+        "Bank": 1 if re.search(r"\bbank", text) else 0,
+        "Pay": 1 if re.search(r"\bpay", text) else 0,
+        "Crypto": 1 if re.search(r"\bcrypto", text) else 0,
+        "HasCopyrightInfo": 1 if ("©" in text or "copyright" in text or "&copy;" in low) else 0,
+    }
+
+
+def _raw(X):
+    m = _load()["model_robust"]
+    raw = np.full(len(X), m["baseline"])
+    for t in m["np"]:
+        node = np.zeros(len(X), dtype=int)
+        for _ in range(64):
+            leaf = t["is_leaf"][node].astype(bool)
+            if leaf.all():
+                break
+            v = X[np.arange(len(X)), t["feature_idx"][node]]
+            left = np.where(np.isnan(v), t["missing_go_to_left"][node].astype(bool), v <= t["num_threshold"][node])
+            node = np.where(leaf, node, np.where(left, t["left"][node], t["right"][node]))
+        raw += t["value"][node]
+    return raw
+
+
+def proba(X):
+    return 1 / (1 + np.exp(-_raw(np.asarray(X, dtype=float))))
+
+
+def shap_values(x, n_perm=64, seed=0):
+    """Shapley values of the log-odds by permutation sampling; background = mean legitimate page."""
+    m = _load()
+    feats = m["model_robust"]["features"]
+    bg = np.array([m["metadata"]["background_mean"][f] for f in feats])
+    x = np.asarray(x, dtype=float)
+    rng = np.random.RandomState(seed)
+    rows, order_list = [], []
+    for _ in range(n_perm):
+        order = rng.permutation(len(feats))
+        cur = bg.copy()
+        rows.append(cur.copy())
+        for j in order:
+            cur[j] = x[j]
+            rows.append(cur.copy())
+        order_list.append(order)
+    vals = _raw(np.array(rows))
+    phi = np.zeros(len(feats))
+    k = 0
+    for order in order_list:
+        seq = vals[k:k + len(feats) + 1]
+        phi[order] += np.diff(seq)
+        k += len(feats) + 1
+    phi /= n_perm
+    return [{"feature": f, "name": NAMES_AR.get(f, f), "value": float(x[i]), "shap": round(float(phi[i]), 3)}
+            for i, f in enumerate(feats)]
+
+
+def predict(feats):
+    m = _load()
+    if not m:
+        return None
+    names = m["model_robust"]["features"]
+    x = [feats[n] for n in names]
+    p = float(proba([x])[0])
+    sh = sorted(shap_values(x), key=lambda r: -abs(r["shap"]))
+    return {"prob_phishing": round(p, 4), "model_version": m["metadata"]["model_version"],
+            "shap": [s for s in sh if abs(s["shap"]) >= 0.01][:8], "features": feats}
+
+
+def _logit(p):
+    p = min(max(p, 1e-4), 1 - 1e-4)
+    return float(np.log(p / (1 - p)))
+
+
+def fuse(p_url, p_content):
+    """Learned fusion + conformal decision. Returns None when a model is missing."""
+    m = _load()
+    if not m or p_url is None or p_content is None:
+        return None
+    a, b = _logit(p_url), _logit(p_content)
+    w, c = m["fusion"]["coef"], m["fusion"]["intercept"]
+    z = c + w[0] * a + w[1] * b + w[2] * a * b
+    p = 1 / (1 + np.exp(-z))
+    q = m["conformal"]["q"]
+    in_ph, in_lg = (1 - p) <= q["phishing"], p <= q["legit"]
+    decision = "phishing" if in_ph and not in_lg else "legit" if in_lg and not in_ph else "unknown"
+    return {"prob_phishing": round(float(p), 4), "decision": decision,
+            "prediction_set": [n for n, ok in (("phishing", in_ph), ("legit", in_lg)) if ok],
+            "alpha": m["conformal"]["alpha"], "contributions": {"url": round(w[0] * a, 3), "content": round(w[1] * b, 3),
+                                                                "interaction": round(w[2] * a * b, 3)}}
+
+
+def lab_metadata():
+    m = _load()
+    return m.get("metadata") if m else None

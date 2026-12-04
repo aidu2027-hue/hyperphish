@@ -1,0 +1,58 @@
+{% extends "base.html" %}{% from "_m.html" import status, icon, empty %}
+{% block title %}مختبر النماذج{% endblock %}{% block heading %}مختبر النماذج والتقييم العلمي (Model Lab){% endblock %}
+{% block body %}
+{% macro row(name, m, note='') %}<tr><td><b>{{ name }}</b>{% if note %}<div class="small muted">{{ note }}</div>{% endif %}</td>
+<td>{{ '%.4f'|format(m.roc_auc) }}</td><td>{{ '%.4f'|format(m.pr_auc) }}</td><td>{{ '%.4f'|format(m.f1) }}</td><td>{{ '%.4f'|format(m.precision) }}</td>
+<td>{{ '%.4f'|format(m.recall) }}</td><td>{{ '%.4f'|format(m.fpr) }}</td></tr>{% endmacro %}
+<div class="grid g4">
+  <div class="card kpi"><div class="lab"><span class="ic">{{ icon('cpu') }}</span>نموذج الروابط</div><div class="val">{{ '%.3f'|format(url.test.roc_auc) if url else '—' }}</div><div class="sub">ROC-AUC · اختبار مقفل</div></div>
+  <div class="card kpi"><div class="lab"><span class="ic">{{ icon('code') }}</span>نموذج المحتوى</div><div class="val">{{ '%.3f'|format(c.content_robust.test.roc_auc) if c else '—' }}</div><div class="sub">ROC-AUC · نفس التقسيم</div></div>
+  <div class="card kpi"><div class="lab"><span class="ic green">{{ icon('layers') }}</span>الدمج المتعلَّم</div><div class="val">{{ '%.3f'|format(c.fusion.test.roc_auc) if c else '—' }}</div><div class="sub">ROC-AUC · رابط + محتوى</div></div>
+  <div class="card kpi"><div class="lab"><span class="ic amber">{{ icon('target') }}</span>تغطية Conformal</div><div class="val">{{ (c.conformal.test_coverage*100)|round(1) if c else '—' }}%</div><div class="sub">الهدف ≥ {{ ((1-c.conformal.alpha)*100)|int if c else 95 }}%</div></div>
+</div>
+{% if c %}
+<div class="card mt"><h3>{{ icon('grid') }}مقارنة النماذج على نفس صفحات الاختبار ({{ c.data.test }} صفحة، دومينات لم تُرَ في التدريب) {{ status('model') }}</h3>
+<div class="tbl"><table><tr><th>النموذج</th><th>ROC-AUC</th><th>PR-AUC</th><th>F1</th><th>Precision</th><th>Recall</th><th>FPR</th></tr>
+{{ row('نموذج الروابط V1 (الإصدار السابق)', c.url_v1_on_same_pages.test, 'الرابط فقط') }}
+{{ row('نموذج المحتوى — كل الخصائص', c.content_full.test, 'غير مُعتمد: يعتمد على حجم الصفحة') }}
+{{ row('نموذج المحتوى — الخصائص المتينة (المعتمد)', c.content_robust.test, '16 خاصية من هيكل الصفحة') }}
+{{ row('متوسط بسيط (baseline)', c.average_baseline.test) }}
+{{ row('الدمج المتعلَّم (Logistic Regression)', c.fusion.test, 'مُدرَّب على تنبؤات Out-of-fold') }}
+</table></div>
+<p class="small muted mt-s">البيانات: {{ c.data.source }} — تدريب {{ c.data.train }} / اختبار {{ c.data.test }}. كل الأرقام من التشغيل الفعلي لـ <code>ml/train_content.py</code> ({{ c.trained_utc }}).</p></div>
+
+<div class="grid g2 mt">
+<div class="card"><h3>{{ icon('alert') }}اختبار هجومي: صفحة تصيد منسوخة بالكامل (Cloned Kit)</h3>
+<p class="small">نعطي صفحات التصيد في الاختبار نفس حجم وعدد روابط صفحة شرعية نموذجية، ثم نقيس نسبة الاكتشاف:</p>
+<div class="tbl"><table><tr><th>النموذج</th><th>قبل</th><th>بعد الهجوم</th></tr>
+{% for k, v in c.adversarial_cloned_kit.items() %}<tr><td>{{ 'كل الخصائص' if k=='full' else 'الخصائص المتينة (المعتمد)' }}</td><td>{{ (v.recall_before*100)|round(1) }}%</td>
+<td><b style="color:{{ '#e5484d' if v.recall_after < 0.5 else '#12b76a' }}">{{ (v.recall_after*100)|round(1) }}%</b></td></tr>{% endfor %}</table></div>
+<p class="small muted mt-s">لهذا السبب اعتمدنا النموذج المتين رغم أن النموذج الكامل أعلى قليلًا على بيانات الاختبار.</p></div>
+<div class="card"><h3>{{ icon('link') }}اختبار هجومي على نموذج الروابط ({{ c.adversarial_url.n }} رابط تصيد)</h3>
+<div class="tbl"><table><tr><th>التعديل على الرابط</th><th>نسبة الاكتشاف</th></tr>
+<tr><td>بدون تعديل</td><td>{{ (c.adversarial_url.detected_before*100)|round(1) }}%</td></tr>
+{% set AN = {'add_https':'تحويل http إلى https','trusted_word_path':'إضافة أسماء علامات موثوقة في المسار','strip_query':'حذف الاستعلام','homoglyph_o_to_0':'استبدال o بـ 0','long_benign_subdomain':'نطاق فرعي طويل يبدو آمنًا'} %}
+{% for k, v in c.adversarial_url.attacks.items() %}<tr><td>{{ AN.get(k, k) }}</td><td>{{ (v*100)|round(1) }}%</td></tr>{% endfor %}</table></div>
+<p class="small muted mt-s">نسبة الاكتشاف = رابط التصيد تجاوز عتبة «تصيد» للنموذج. الإضافات الشائعة لا تخدع النموذج (بل تزيد الاكتشاف).</p></div>
+</div>
+
+<div class="grid g2 mt">
+<div class="card"><h3>{{ icon('target') }}Conformal Prediction وقرار «غير محسوم»</h3>
+<dl class="kv"><dt>الطريقة</dt><dd>Mondrian split conformal (لكل فئة) على الاحتمال المدمج، α = {{ c.conformal.alpha }}</dd>
+<dt>التغطية الكلية</dt><dd><b>{{ (c.conformal.test_coverage*100)|round(2) }}%</b> (تصيد {{ (c.conformal.coverage_phishing*100)|round(1) }}% · سليم {{ (c.conformal.coverage_legit*100)|round(1) }}%)</dd>
+<dt>نسبة الحسم</dt><dd>{{ (c.conformal.decided_rate*100)|round(1) }}%</dd><dt>الدقة عند الحسم</dt><dd><b>{{ (c.conformal.accuracy_when_decided*100)|round(2) }}%</b></dd>
+<dt>غير محسوم</dt><dd>{{ (c.conformal.unknown_rate*100)|round(1) }}% — تُحال للمحلل بدل التخمين</dd></dl></div>
+<div class="card"><h3>{{ icon('spark') }}الشرح (Explainability)</h3>
+<p class="small"><b>نموذج المحتوى:</b> قيم SHAP لكل فحص بطريقة أخذ عينات التباديل (Permutation Shapley) مقابل صفحة شرعية مرجعية — تظهر في صفحة نتيجة كل فحص.</p>
+<p class="small"><b>نموذج الروابط:</b> مساهمة الخصائص اللفظية وأنماط الحروف (log-odds).</p>
+<p class="small"><b>الدمج:</b> مساهمة كل نموذج في القرار النهائي. المعاملات: {{ c.fusion.coef|join(' · ') }}، الثابت {{ c.fusion.intercept }}.</p></div>
+</div>
+
+<div class="card mt"><h3>{{ icon('alert') }}حدود وملاحظات علمية</h3>
+<ul class="small" style="line-height:2">
+<li>صفحات التصيد في PhiUSIIL كثير منها صغير أو شبه فارغ؛ لذلك أرقام نموذج المحتوى على هذه البيانات أعلى من المتوقع على صفحات حقيقية حديثة. خففنا ذلك باستبعاد خصائص الحجم، ونكمّل النموذج بأدلة سلوكية (تسريب البيانات، النماذج الخارجية…).</li>
+<li>تعريفات الخصائص طُبقت على الصفحة الحية بأقرب تطابق ممكن لتعريفات PhiUSIIL؛ قد يوجد فرق بسيط في التوزيع.</li>
+<li>الرؤية الحاسوبية (CV/OCR) وهدف الهجوم المدرَّب: قيد التطوير — لا تُعرض لهما نتائج.</li>
+</ul></div>
+{% else %}<div class="card mt">{{ empty('ملفات نموذج المحتوى غير موجودة. شغّل ml/train_content.py') }}</div>{% endif %}
+{% endblock %}

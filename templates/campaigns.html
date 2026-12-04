@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% from "_m.html" import verdict, status, icon, empty %}
+{% block title %}الحملات{% endblock %}{% block heading %}اكتشاف حملات التصيد{% endblock %}
+{% block body %}
+<div class="card"><h3>{{ icon('layers') }}كيف تُكتشف الحملات {{ status('built') }}</h3>
+<p class="small">الفحوصات الخطرة/المشبوهة على <b>دومينات مختلفة</b> تُربط عندما تشترك في: عنوان IP، أو نفس بصمة هيكل الصفحة (نفس أداة التصيد Phishing Kit)، أو نفس خوادم الأسماء الخاصة. المجموعات المترابطة (Graph connected components) هي الحملات. مزوّدو الخدمة المشتركون مثل Cloudflare مستبعدون حتى لا تُدمج مواقع لا علاقة بينها.</p></div>
+{% for g in groups %}
+<div class="card mt lift"><h3>{{ icon('target') }}الحملة C-{{ g.id }} <span class="badge v-Dangerous">{{ g.size }} فحص</span> <span class="badge sev-Medium">{{ g.domains|length }} دومين</span>
+<span class="end small muted">{{ g.first }} ← {{ g.last }}</span></h3>
+<p class="small"><b>الروابط المشتركة:</b> {% for r in g.reasons %}<span class="chip">{{ r }}</span>{% endfor %}</p>
+<div class="tbl"><table class="mt-s"><tr><th>#</th><th>الرابط</th><th>الحكم</th></tr>
+{% for s in g.scans %}<tr><td><a href="{{ url_for('pages.scan_detail', scan_id=s.id) }}">{{ s.id }}</a></td><td class="mono"><span class="trunc">{{ s.url }}</span></td><td>{{ verdict(s.verdict) }}</td></tr>{% endfor %}</table></div>
+<div class="row mt-s"><a class="btn ghost sm" href="{{ url_for('pages.graph_page') }}">{{ icon('share') }}عرض على الخريطة</a></div></div>
+{% else %}
+<div class="card mt">{{ empty('لا توجد حملات بعد: تظهر عندما يشترك موقعان خطران على الأقل (بدومينات مختلفة) في بنية أو هيكل صفحة.', 'layers') }}</div>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}{% endblock %} — HyperPhish</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v=3">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('hp-theme')||'light';
+if(localStorage.getItem('hp-sb')==='c')document.documentElement.classList.add('collapsed')}catch(e){}</script>
+</head>
+<body>
+{% include "_icons.html" %}
+<div class="bg"><i></i><i></i><i></i>
+<svg viewBox="0 0 1440 260" preserveAspectRatio="none"><path fill="#bcd9ff" fill-opacity=".45" d="M0 160c200-60 380 40 620 10s420-120 820-30v120H0z"/><path fill="#9cc8ff" fill-opacity=".35" d="M0 210c260-50 520 30 760 0s440-70 680-10v60H0z"/></svg></div>
+
+<aside class="sb" id="sb">
+  <div class="sb-head">
+    <div class="logo"><svg><use href="#i-shield"/></svg></div>
+    <div class="brand"><b>HyperPhish</b><span>منصة كشف التصيد والاستخبارات</span></div>
+    <button class="sb-toggle" type="button" onclick="toggleSb()" title="طي / توسيع القائمة"><svg><use href="#i-chev"/></svg></button>
+  </div>
+  <label class="sb-search"><svg><use href="#i-search"/></svg><input id="navq" placeholder="ابحث في الأقسام" oninput="navFilter(this.value)"><kbd>/</kbd></label>
+  <nav class="sb-nav">
+    {% set ns = namespace(g='') %}
+    {% for grp, ep, label, icon, bkey in NAV %}
+      {% if ep != 'users' or can('admin') %}
+      {% if grp != ns.g %}<div class="sb-group">{{ grp }}</div>{% set ns.g = grp %}{% endif %}
+      {% set full = 'auth.users' if ep == 'users' else 'pages.' ~ ep %}
+      <a class="nav-a {{ 'on' if active == ep }}" href="{{ url_for(full) }}" data-tip="{{ label }}">
+        <svg><use href="#i-{{ icon }}"/></svg><span class="lbl">{{ label }}</span>
+        {% if bkey and BADGES.get(bkey) %}<span class="nbadge {{ 'hot' if bkey=='incidents' }}">{{ BADGES[bkey] }}</span>{% endif %}
+      </a>
+      {% endif %}
+    {% endfor %}
+  </nav>
+  <div class="sb-foot">
+    <div class="theme-row"><svg><use href="#i-sun"/></svg><span>الوضع الليلي</span><button class="switch" type="button" onclick="toggleTheme()" aria-label="الوضع الليلي"></button></div>
+    {% if me %}
+    <div class="me"><div class="avatar">{{ (me.full_name or me.username)[:1]|upper }}</div>
+      <div class="who"><b>{{ me.full_name or me.username }}</b><span>{{ ROLE_AR.get(me.role, me.role) }}</span></div>
+      <form method="post" action="{{ url_for('auth.logout') }}"><button class="icon-btn" title="تسجيل الخروج"><svg><use href="#i-logout"/></svg></button></form>
+    </div>
+    {% endif %}
+  </div>
+</aside>
+
+<main class="main">
+  <header class="top">
+    <button class="icon-btn burger" type="button" onclick="document.body.classList.toggle('sb-open')"><svg><use href="#i-menu"/></svg></button>
+    <div><h1>{% block heading %}{% endblock %}</h1><div class="crumb">{% block crumb %}Hyper Phishing Detection · v{{ APP_VERSION }}{% endblock %}</div></div>
+    {% if can('analyst') %}
+    <form method="post" action="{{ url_for('pages.scan') }}" onsubmit="busy(this)">
+      <input name="url" placeholder="فحص سريع: الصق رابطًا…" style="flex:1" required dir="ltr">
+      <button class="btn"><svg><use href="#i-bolt"/></svg>افحص</button>
+    </form>
+    {% endif %}
+    <span class="live"><i></i>مباشر</span>
+  </header>
+  {% with msgs = get_flashed_messages(with_categories=true) %}{% for c, m in msgs %}<div class="flash {{ c }}">{{ m }}</div>{% endfor %}{% endwith %}
+  <div class="page">{% block body %}{% endblock %}</div>
+</main>
+
+<script>
+function toggleSb(){const c=document.documentElement.classList.toggle('collapsed');try{localStorage.setItem('hp-sb',c?'c':'e')}catch(e){}}
+function toggleTheme(){const d=document.documentElement;d.dataset.theme=d.dataset.theme==='dark'?'light':'dark';
+  try{localStorage.setItem('hp-theme',d.dataset.theme)}catch(e){};if(window.onTheme)onTheme()}
+function navFilter(q){q=q.trim();document.querySelectorAll('.nav-a').forEach(a=>{a.style.display=!q||a.textContent.includes(q)?'':'none'})}
+document.addEventListener('keydown',e=>{if(e.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){e.preventDefault();
+  document.documentElement.classList.remove('collapsed');document.getElementById('navq').focus()}});
+function busy(f){const b=f.querySelector('button');if(b){b.disabled=true;b.dataset.t=b.innerHTML;b.innerHTML='<span class="spin" style="width:16px;height:16px;border-width:2px"></span> جارٍ التحليل…'}
+  const l=document.getElementById('loading');if(l)l.classList.add('on')}
+// animated statistics
+function countUp(el){const t=+el.dataset.count||0,d=900,s=performance.now();
+  (function f(n){const p=Math.min(1,(n-s)/d);el.textContent=Math.round(t*(1-Math.pow(1-p,3))).toLocaleString('en-US');if(p<1)requestAnimationFrame(f)})(s)}
+document.querySelectorAll('[data-count]').forEach(countUp);
+document.querySelectorAll('.gauge').forEach(g=>{const c=g.querySelector('.val'),v=+g.dataset.v||0,L=2*Math.PI*62;
+  c.style.strokeDasharray=L;c.style.strokeDashoffset=L;requestAnimationFrame(()=>requestAnimationFrame(()=>c.style.strokeDashoffset=L*(1-v/100)))});
+document.querySelectorAll('.drop').forEach(d=>{const i=d.querySelector('input');d.onclick=()=>i.click();
+  ['dragover','dragenter'].forEach(e=>d.addEventListener(e,x=>{x.preventDefault();d.classList.add('over')}));
+  ['dragleave','drop'].forEach(e=>d.addEventListener(e,x=>{x.preventDefault();d.classList.remove('over')}));
+  d.addEventListener('drop',x=>{i.files=x.dataTransfer.files;i.dispatchEvent(new Event('change'))});
+  i.addEventListener('change',()=>{const n=d.querySelector('.fname');if(n&&i.files[0])n.textContent=i.files[0].name})});
+</script>
+{% block scripts %}{% endblock %}
+</body></html>

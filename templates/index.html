@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Phishing Detection</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            background: linear-gradient(135deg, #020617, #0f172a, #111827);
+            min-height: 100vh; display: flex; justify-content: center; align-items: flex-start;
+            font-family: Arial, sans-serif; color: white; padding: 40px 0;
+        }
+
+        .container {
+            width: 90%; max-width: 980px; background: rgba(255,255,255,0.05);
+            border: 1px solid rgba(255,255,255,0.1); backdrop-filter: blur(12px);
+            border-radius: 25px; padding: 48px; box-shadow: 0 0 40px rgba(56,189,248,0.15);
+        }
+
+        h1 { text-align: center; color: #38bdf8; font-size: 50px; margin-bottom: 16px; line-height: 1.2; }
+        .subtitle { text-align: center; color: #94a3b8; margin-bottom: 36px; font-size: 18px; }
+
+        form { display: flex; gap: 15px; justify-content: center; margin-bottom: 30px; flex-wrap: wrap; }
+        input {
+            width: 70%; padding: 18px; border: none; border-radius: 15px; font-size: 18px;
+            outline: none; background: #f8fafc; color: #111827;
+        }
+        button {
+            padding: 18px 30px; border: none; border-radius: 15px; background: #38bdf8; color: white;
+            font-size: 18px; cursor: pointer; transition: 0.3s;
+        }
+        button:hover { background: #0ea5e9; transform: scale(1.05); }
+        button:disabled { background: #475569; cursor: wait; transform: none; }
+
+        .loading { display: none; text-align: center; color: #94a3b8; margin-bottom: 24px; }
+        .spinner {
+            width: 34px; height: 34px; margin: 0 auto 10px; border: 4px solid rgba(255,255,255,0.15);
+            border-top-color: #38bdf8; border-radius: 50%; animation: spin 0.9s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .error { background: rgba(239,68,68,0.15); border-left: 5px solid #ef4444; padding: 14px; border-radius: 12px; margin-bottom: 20px; }
+
+        .result-card {
+            margin-top: 10px; background: rgba(255,255,255,0.04); border-radius: 20px; padding: 30px;
+            border: 1px solid rgba(255,255,255,0.08);
+        }
+        .status { font-size: 36px; font-weight: bold; text-align: center; margin-bottom: 14px; }
+        .safe { color: #22c55e; }  .danger { color: #ef4444; }
+        .warning { color: #f59e0b; }  .unknown { color: #94a3b8; }
+
+        .meter { height: 10px; background: rgba(255,255,255,0.08); border-radius: 6px; overflow: hidden; margin: 6px 0 4px; }
+        .meter span { display: block; height: 100%; }
+        .meter-label { text-align: center; color: #94a3b8; font-size: 14px; }
+
+        .goal-box { padding: 16px; border-radius: 15px; margin-top: 22px; font-size: 19px; line-height: 1.6; color: #f8fafc; }
+        .goal-box.safe { background: rgba(34,197,94,0.15); border-left: 5px solid #22c55e; }
+        .goal-box.danger { background: rgba(239,68,68,0.18); border-left: 5px solid #ef4444; }
+        .goal-box.warning { background: rgba(245,158,11,0.15); border-left: 5px solid #f59e0b; }
+        .goal-box.unknown { background: rgba(148,163,184,0.15); border-left: 5px solid #94a3b8; }
+
+        .section { margin-top: 30px; }
+        .section h3 { margin-bottom: 14px; color: #38bdf8; font-size: 24px; }
+        .layers { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+        .layer { background: rgba(255,255,255,0.05); border-radius: 14px; padding: 16px; border-top: 4px solid #38bdf8; }
+        .layer h4 { font-size: 17px; margin-bottom: 8px; }
+        .layer .big { font-size: 22px; font-weight: bold; margin-bottom: 8px; }
+        .layer ul { padding-left: 18px; color: #cbd5e1; font-size: 14px; line-height: 1.6; }
+        .muted { color: #94a3b8; font-size: 13px; }
+
+        .card-item {
+            background: rgba(255,255,255,0.05); padding: 12px 15px; border-radius: 12px; margin-bottom: 10px;
+            color: #f8fafc; border-left: 5px solid #38bdf8;
+        }
+        .card-item.evidence { border-left-color: #f59e0b; }
+        .tag { font-size: 12px; color: #94a3b8; margin-left: 6px; }
+
+        .footer { margin-top: 36px; text-align: center; color: #64748b; font-size: 14px; }
+
+        @media (max-width: 768px) { h1 { font-size: 34px; } input, button { width: 100%; } .container { padding: 24px; } }
+    </style>
+</head>
+
+<body>
+<div class="container">
+
+    <h1>AI-Powered Phishing Detection System</h1>
+    <p class="subtitle">URL model · Page content analysis · VirusTotal threat intelligence</p>
+
+    <form method="POST" id="scan-form">
+        <input type="text" name="url" placeholder="Enter Website URL..." value="{{ entered or '' }}" required>
+        <button type="submit" id="scan-btn">Analyze</button>
+    </form>
+
+    <div class="loading" id="loading">
+        <div class="spinner"></div>
+        Analyzing the URL, the page and VirusTotal… this can take up to 40 seconds.
+    </div>
+
+    {% if error %}<div class="error">{{ error }}</div>{% endif %}
+
+    {% if result %}
+    <div class="result-card">
+
+        <div class="status {{ result_class }}">{{ result }}</div>
+
+        <div class="meter"><span class="{{ result_class }}" style="width: {{ score }}%; background: currentColor;"></span></div>
+        <div class="meter-label">combined risk score: {{ score }} / 100</div>
+
+        {% if goal_message %}<div class="goal-box {{ result_class }}">🎯 {{ goal_message }}</div>{% endif %}
+
+        {% if summary %}
+        <div class="section">
+            <h3>How the decision was made</h3>
+            {% for line in summary %}<div class="card-item">{{ line }}</div>{% endfor %}
+        </div>
+        {% endif %}
+
+        <div class="section">
+            <h3>Layers</h3>
+            <div class="layers">
+
+                <div class="layer">
+                    <h4>1 · URL model</h4>
+                    {% if url_layer.status == 'ok' %}
+                        <div class="big">{{ url_layer.decision | capitalize }}</div>
+                        {% set trusted = url_layer.evidence | selectattr('type', 'equalto', 'domain_reputation') | list %}
+                        <div class="muted">model score {{ (url_layer.prob_phishing * 100) | round(1) }}%{% if trusted %} · overridden by domain reputation{% endif %} · {{ url_layer.model_version }}</div>
+                        {% if url_layer.top_factors %}
+                        <ul>{% for f in url_layer.top_factors %}<li>{{ f.factor }}</li>{% endfor %}</ul>
+                        {% endif %}
+                    {% else %}
+                        <div class="big">Unavailable</div>
+                    {% endif %}
+                    {% for w in url_layer.warnings %}<div class="muted">{{ w }}</div>{% endfor %}
+                </div>
+
+                <div class="layer">
+                    <h4>2 · Page content</h4>
+                    <div class="big">{{ content.status }}</div>
+                    <ul>{% for r in content.reasons %}<li>{{ r }}</li>{% endfor %}</ul>
+                </div>
+
+                <div class="layer">
+                    <h4>3 · VirusTotal</h4>
+                    {% if vt.status == 'ok' %}
+                        <div class="big">{{ vt.malicious }} malicious</div>
+                        <div class="muted">{{ vt.suspicious }} suspicious · {{ vt.engines }} engines checked</div>
+                    {% else %}
+                        <div class="big">Unavailable</div>
+                        <div class="muted">{{ vt.note }}</div>
+                    {% endif %}
+                </div>
+
+            </div>
+        </div>
+
+        {% if url_layer.evidence %}
+        <div class="section">
+            <h3>Evidence found in the URL</h3>
+            {% for e in url_layer.evidence %}
+            <div class="card-item evidence">{{ e.description }}<span class="tag">observed</span></div>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+    </div>
+    {% endif %}
+
+    <div class="footer">Hyper Phishing Detection · URL model v1 + page analysis + VirusTotal</div>
+</div>
+
+<script>
+    document.getElementById("scan-form").addEventListener("submit", function () {
+        document.getElementById("loading").style.display = "block";
+        document.getElementById("scan-btn").disabled = true;
+    });
+</script>
+</body>
+</html>

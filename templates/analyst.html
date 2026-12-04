@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% from "_m.html" import verdict, status, icon, empty %}
+{% block title %}المساعد الأمني الذكي{% endblock %}{% block heading %}المساعد الأمني الذكي (AI Security Analyst){% endblock %}
+{% block body %}
+<div class="grid g3">
+<div class="card span2">
+{% if report %}
+  <h3>{{ icon('spark') }}تقرير التحقيق — فحص #{{ s.id }} {{ verdict(s.verdict) }} <a class="end small" href="{{ url_for('pages.scan_detail', scan_id=s.id) }}">فتح الفحص ←</a></h3>
+  <pre class="report">{{ report.text }}</pre>
+  <p class="small muted mt-s">المحرك: {{ report.engine }}. التقرير يعتمد فقط على الأدلة المخزنة لهذا الفحص.</p>
+  <hr><h3>{{ icon('search') }}اسأل عن هذه الحادثة</h3>
+  <form class="row" method="get"><input type="hidden" name="scan" value="{{ s.id }}">
+  <input name="q" value="{{ qa.q if qa else '' }}" placeholder="مثال: ليه الموقع ده خطير؟ / عمر الدومين؟ / أعمل إيه؟" style="flex:1"><button class="btn">اسأل</button></form>
+  <div class="row mt-s small">{% for x in ['لماذا هذا الحكم؟','ما هدف الهجوم؟','ما معلومات الدومين والاستضافة؟','ما الإجراءات المقترحة؟','ما نتيجة VirusTotal؟'] %}<a class="chip" href="?scan={{ s.id }}&q={{ x|urlencode }}">{{ x }}</a>{% endfor %}</div>
+  {% if qa %}<pre class="report mt">{{ qa.text }}</pre><p class="small muted mt-s">المحرك: {{ qa.engine }}</p>{% endif %}
+{% else %}
+  <h3>{{ icon('spark') }}اختر فحصًا للتحقيق فيه {{ status('proto') }}</h3>
+  <p class="small muted">يشرح المساعد الحكم، ويلخّص الأدلة، ويحدد الهدف المرجّح، ويقترح إجراءات دفاعية، ويجيب عن أسئلة المحلل.
+  يعتمد فقط على الأدلة المخزنة ولا يخترع نتائج. إذا كان نموذج لغوي محلي يعمل (Ollama — مجاني وبدون إنترنت) يكتب السرد، وإلا يستخدم قالبًا تحليليًا ثابتًا.</p>
+{% endif %}
+</div>
+<div class="card"><h3>{{ icon('link') }}الفحوصات</h3>
+<p class="small mb"><span class="live"><i style="background:{{ '#12b76a' if llm else '#8a9bb8' }}"></i>النموذج اللغوي المحلي: {{ 'يعمل' if llm else 'غير مشغّل (وضع القالب)' }}</span></p>
+<div class="tbl"><table>{% for r in risky %}<tr><td><a href="?scan={{ r.id }}">#{{ r.id }}</a></td><td>{{ verdict(r.verdict) }}</td><td><span class="trunc mono small" style="max-width:170px">{{ r.url }}</span></td></tr>
+{% else %}<tr><td>{{ empty('لا توجد فحوصات بعد.') }}</td></tr>{% endfor %}</table></div></div>
+</div>
+{% endblock %}

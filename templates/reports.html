@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% from "_m.html" import verdict, status, icon, empty %}
+{% block title %}التقارير{% endblock %}{% block heading %}التقارير والتصدير{% endblock %}
+{% block body %}
+<div class="grid g3">
+<div class="card"><h3>{{ icon('download') }}STIX 2.1 {{ status('built') }}</h3><p class="small muted">كل المؤشرات الخطرة بصيغة STIX لمشاركتها مع أنظمة SIEM/TIP.</p><a class="btn" href="{{ url_for('pages.export', fmt='stix') }}">تنزيل JSON</a></div>
+<div class="card"><h3>{{ icon('doc') }}CSV {{ status('built') }}</h3><p class="small muted">قائمة IOCs لاستيرادها في جدار الحماية أو البروكسي.</p><a class="btn ghost" href="{{ url_for('pages.export', fmt='csv') }}">تنزيل CSV</a></div>
+<div class="card"><h3>{{ icon('file') }}PDF {{ status('built') }}</h3><p class="small muted">تقرير عربي لكل فحص: افتح التقرير ثم «حفظ كـ PDF».</p></div>
+</div>
+<div class="card mt"><h3>{{ icon('clock') }}تقارير الفحوصات</h3><div class="tbl"><table>
+<tr><th>#</th><th>الوقت</th><th>الرابط</th><th>الحكم</th><th>الدرجة</th><th></th></tr>
+{% for r in rows %}<tr><td>{{ r.id }}</td><td class="small muted">{{ r.created_at }}</td><td class="mono"><span class="trunc">{{ r.url }}</span></td><td>{{ verdict(r.verdict) }}</td><td>{{ r.score }}</td>
+<td class="small"><a href="{{ url_for('pages.report_scan', scan_id=r.id) }}" target="_blank">تقرير PDF</a> · <a href="{{ url_for('pages.export', fmt='stix', scan=r.id) }}">STIX</a></td></tr>
+{% else %}<tr><td colspan="6">{{ empty('لا توجد فحوصات بعد.') }}</td></tr>{% endfor %}</table></div></div>
+{% endblock %}

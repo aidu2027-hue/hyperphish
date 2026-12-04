@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% from "_m.html" import status, icon %}
+{% block title %}التحليل البصري{% endblock %}{% block heading %}التحليل البصري (Computer Vision){% endblock %}
+{% block body %}
+<div class="grid g3">
+<div class="card span2"><h3>{{ icon('eye') }}كشف تقليد العلامات التجارية بصريًا {{ status('plan') }}</h3>
+<p>هذه الطبقة <b>قيد التدريب ولم تُفعَّل بعد</b> — لا يتم عرض أي نتيجة بصرية وهمية في المنصة.</p>
+<div class="timeline mt">
+ <div class="tl"><b>1. لقطات شاشة معزولة</b><div class="small muted">تُلتقط الصفحة داخل بيئة معزولة (حاوية مؤقتة أو خدمة sandbox) — وليس في متصفح المحلل.</div></div>
+ <div class="tl"><b>2. كشف الشعارات + مطابقة العلامة</b><div class="small muted">نموذج كشف للشعارات + شبكة Siamese تطابقها مع مكتبة علامات محمية (تدريب على Colab، تشغيل على CPU).</div></div>
+ <div class="tl"><b>3. OCR</b><div class="small muted">قراءة أسماء العلامات المكتوبة داخل الصور.</div></div>
+ <div class="tl"><b>4. فحص التطابق</b><div class="small muted">«الصفحة تشبه علامة X لكن الدومين ليس ملكها» يصبح دليلًا لمحرك المخاطر وللدمج المتعلَّم.</div></div>
+ <div class="tl"><b>5. التقييم</b><div class="small muted">الدقة على علامات لم تُرَ أثناء التدريب، ونسبة الإنذارات الكاذبة على صفحات دخول حقيقية.</div></div>
+</div></div>
+<div class="card"><h3>{{ icon('check') }}المتاح الآن</h3>
+<p class="small">كشف انتحال العلامات نصيًا (اسم العلامة في الصفحة مقابل مالك الموقع)، وكشف تقليد الدومين (Typosquatting / Homoglyph) — كلاهما يعمل في كل فحص.</p>
+<a class="btn ghost sm" href="{{ url_for('pages.hunt', evidence='brand_impersonation_text') }}">ابحث عن صفحات انتحال</a></div>
+</div>
+{% endblock %}

@@ -1,0 +1,180 @@
+{
+  "data": {
+    "source": "PhiUSIIL (UCI 967) joined with url_dataset_v1",
+    "train": 35345,
+    "test": 8605,
+    "train_phishing": 23938,
+    "test_phishing": 5781
+  },
+  "content_full": {
+    "features": [
+      "HasTitle",
+      "HasFavicon",
+      "Robots",
+      "IsResponsive",
+      "HasDescription",
+      "NoOfPopup",
+      "NoOfiFrame",
+      "HasExternalFormSubmit",
+      "HasSocialNet",
+      "HasSubmitButton",
+      "HasHiddenFields",
+      "HasPasswordField",
+      "Bank",
+      "Pay",
+      "Crypto",
+      "HasCopyrightInfo",
+      "LineOfCode",
+      "LargestLineLength",
+      "NoOfImage",
+      "NoOfCSS",
+      "NoOfJS",
+      "NoOfSelfRef",
+      "NoOfEmptyRef",
+      "NoOfExternalRef"
+    ],
+    "test": {
+      "roc_auc": 0.9998,
+      "pr_auc": 0.9999,
+      "accuracy": 0.9954,
+      "precision": 0.9979,
+      "recall": 0.9952,
+      "f1": 0.9965,
+      "fpr": 0.0042,
+      "n": 8605
+    }
+  },
+  "content_robust": {
+    "features": [
+      "HasTitle",
+      "HasFavicon",
+      "Robots",
+      "IsResponsive",
+      "HasDescription",
+      "NoOfPopup",
+      "NoOfiFrame",
+      "HasExternalFormSubmit",
+      "HasSocialNet",
+      "HasSubmitButton",
+      "HasHiddenFields",
+      "HasPasswordField",
+      "Bank",
+      "Pay",
+      "Crypto",
+      "HasCopyrightInfo"
+    ],
+    "test": {
+      "roc_auc": 0.9959,
+      "pr_auc": 0.9979,
+      "accuracy": 0.9733,
+      "precision": 0.9788,
+      "recall": 0.9815,
+      "f1": 0.9801,
+      "fpr": 0.0436,
+      "n": 8605
+    }
+  },
+  "adversarial_cloned_kit": {
+    "full": {
+      "recall_before": 0.9952,
+      "recall_after": 0.0
+    },
+    "robust": {
+      "recall_before": 0.9815,
+      "recall_after": 0.9815
+    }
+  },
+  "url_v1_on_same_pages": {
+    "test": {
+      "roc_auc": 0.9152,
+      "pr_auc": 0.9612,
+      "accuracy": 0.8381,
+      "precision": 0.927,
+      "recall": 0.8239,
+      "f1": 0.8724,
+      "fpr": 0.1328,
+      "n": 8605
+    }
+  },
+  "fusion": {
+    "test": {
+      "roc_auc": 0.9991,
+      "pr_auc": 0.9996,
+      "accuracy": 0.988,
+      "precision": 0.9913,
+      "recall": 0.9908,
+      "f1": 0.9911,
+      "fpr": 0.0177,
+      "n": 8605
+    },
+    "inputs": [
+      "logit(url)",
+      "logit(content)",
+      "interaction"
+    ],
+    "coef": [
+      1.0453,
+      0.9457,
+      -0.0509
+    ],
+    "intercept": -0.9687
+  },
+  "average_baseline": {
+    "test": {
+      "roc_auc": 0.9972,
+      "pr_auc": 0.9986,
+      "accuracy": 0.9861,
+      "precision": 0.9849,
+      "recall": 0.9945,
+      "f1": 0.9897,
+      "fpr": 0.0312,
+      "n": 8605
+    }
+  },
+  "conformal": {
+    "alpha": 0.05,
+    "q": {
+      "phishing": 0.026209089465658475,
+      "legit": 0.148772559544673
+    },
+    "test_coverage": 0.9498,
+    "coverage_phishing": 0.9502,
+    "coverage_legit": 0.949,
+    "decided_rate": 0.9527,
+    "accuracy_when_decided": 0.997,
+    "unknown_rate": 0.0473
+  },
+  "adversarial_url": {
+    "n": 1500,
+    "detected_before": 0.712,
+    "attacks": {
+      "add_https": 0.712,
+      "trusted_word_path": 0.98,
+      "strip_query": 0.7093,
+      "homoglyph_o_to_0": 0.7733,
+      "long_benign_subdomain": 0.982
+    }
+  },
+  "model_version": "content-v1",
+  "trained_utc": "2026-12-04 18:34 UTC",
+  "deployed": "robust",
+  "background_mean": {
+    "HasTitle": 0.9985,
+    "HasFavicon": 0.566,
+    "Robots": 0.4119,
+    "IsResponsive": 0.854,
+    "HasDescription": 0.7353,
+    "NoOfPopup": 0.3772,
+    "NoOfiFrame": 2.6891,
+    "HasExternalFormSubmit": 0.0689,
+    "HasSocialNet": 0.7934,
+    "HasSubmitButton": 0.6604,
+    "HasHiddenFields": 0.5847,
+    "HasPasswordField": 0.1414,
+    "Bank": 0.1867,
+    "Pay": 0.3692,
+    "Crypto": 0.0382,
+    "HasCopyrightInfo": 0.807
+  },
+  "seconds": 8.9
+}

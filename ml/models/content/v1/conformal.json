@@ -1,0 +1,8 @@
+{
+  "alpha": 0.05,
+  "q": {
+    "phishing": 0.026209089465658475,
+    "legit": 0.148772559544673
+  },
+  "method": "Mondrian split conformal on fused probability"
+}

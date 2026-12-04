@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% from "_m.html" import icon, status %}
+{% block title %}المستخدمون{% endblock %}{% block heading %}المستخدمون والصلاحيات{% endblock %}
+{% block body %}
+<div class="grid g3">
+<div class="card span2"><h3>{{ icon('users') }}المستخدمون {{ status('built') }}</h3><div class="tbl"><table>
+<tr><th>المستخدم</th><th>الدور</th><th>الحالة</th><th>آخر دخول</th><th>إجراءات</th></tr>
+{% for u in rows %}<tr><td><b>{{ u.full_name }}</b><div class="small muted mono">{{ u.username }}</div></td>
+<td><form method="post" class="row"><input type="hidden" name="action" value="role"><input type="hidden" name="uid" value="{{ u.id }}">
+<select name="role" onchange="this.form.submit()" {{ 'disabled' if u.id == me.id }}>{% for r in roles %}<option value="{{ r }}" {{ 'selected' if r==u.role }}>{{ ROLE_AR[r] }}</option>{% endfor %}</select></form></td>
+<td>{% if u.active %}<span class="badge v-Safe">نشط</span>{% else %}<span class="badge v-Unknown">معطّل</span>{% endif %}</td>
+<td class="small muted">{{ u.last_login or '—' }}</td>
+<td class="row">{% if u.id != me.id %}<form method="post"><input type="hidden" name="action" value="toggle"><input type="hidden" name="uid" value="{{ u.id }}"><button class="btn ghost sm">{{ 'تعطيل' if u.active else 'تفعيل' }}</button></form>{% endif %}
+<form method="post" class="row"><input type="hidden" name="action" value="reset"><input type="hidden" name="uid" value="{{ u.id }}"><input name="password" type="password" placeholder="كلمة مرور جديدة" style="width:150px;padding:6px 10px" minlength="8" required><button class="btn ghost sm">تغيير</button></form></td></tr>
+{% endfor %}</table></div>
+<p class="small muted mt-s"><b>مدير النظام:</b> كل الصلاحيات + المستخدمين + مفتاح API · <b>محلل أمني:</b> الفحص، الحوادث، التحليل، التصدير · <b>مشاهد:</b> قراءة فقط.</p></div>
+<div class="card"><h3>{{ icon('users') }}إضافة مستخدم</h3>
+<form method="post"><input type="hidden" name="action" value="create">
+<input name="full_name" placeholder="الاسم الكامل" class="w100 mb"><input name="username" placeholder="اسم المستخدم" required class="w100 mb" dir="ltr">
+<input name="password" type="password" placeholder="كلمة المرور (8+)" required minlength="8" class="w100 mb" dir="ltr">
+<select name="role" class="w100 mb">{% for r in roles %}<option value="{{ r }}" {{ 'selected' if r=='analyst' }}>{{ ROLE_AR[r] }}</option>{% endfor %}</select>
+<button class="btn">إضافة</button></form></div>
+</div>
+<div class="card mt"><h3>{{ icon('clock') }}سجل النشاط (Audit Log)</h3><div class="tbl"><table><tr><th>الوقت (UTC)</th><th>المستخدم</th><th>الإجراء</th><th>الهدف</th></tr>
+{% for l in log %}<tr><td class="small muted">{{ l.created_at }}</td><td>{{ l.user }}</td><td>{{ l.action }}</td><td class="mono small"><span class="trunc">{{ l.target }}</span></td></tr>{% endfor %}</table></div></div>
+{% endblock %}

@@ -1,0 +1,46 @@
+{% extends "base.html" %}{% from "_m.html" import verdict, evidence, icon, gauge, empty %}
+{% block title %}بريد #{{ e.id }}{% endblock %}{% block heading %}تحليل البريد #{{ e.id }}{% endblock %}
+{% block body %}
+{% set A = r.auth %}
+<div class="card"><div class="hero">{{ gauge(r.score, r.verdict) }}
+  <div class="info"><div class="row">{{ verdict(r.verdict) }}</div>
+    <div style="font-size:19px;font-weight:700;margin-top:6px">{{ r.headers.Subject or '(بدون موضوع)' }}</div>
+    <div class="small">من: <b>{{ r.display_name or '' }}</b> <span class="mono">&lt;{{ r.from_addr }}&gt;</span></div>
+    <div class="small muted">إلى: <span class="mono">{{ r.headers.To[:120] }}</span> · {{ r.date or r.headers.Date }}</div></div>
+  <div class="actions">{% if e.incident_id %}<a class="btn" href="{{ url_for('pages.incident_detail', iid=e.incident_id) }}">{{ icon('alert') }}الحادثة #{{ e.incident_id }}</a>{% endif %}
+    <a class="btn ghost" href="{{ url_for('pages.email') }}">{{ icon('mail') }}رسالة أخرى</a></div>
+</div></div>
+<div class="grid g3 mt">
+{% for name, res, note in [('SPF', A.spf.result, A.spf.reason), ('DKIM', (A.dkim[0].result if A.dkim else 'none'), (A.dkim[0].note if A.dkim else '')), ('DMARC', A.dmarc.result, ('السياسة: ' ~ (A.dmarc.policy or '—')))] %}
+<div class="card lift"><h3>{{ icon('lock') }}{{ name }}<span class="end badge {{ 'v-Safe' if res=='pass' else 'v-Dangerous' if res in ('fail','permerror') else 'v-Suspicious' if res=='softfail' else 'v-Unknown' }}">{{ res|ar }} · {{ res }}</span></h3>
+<div class="small">{{ note }}</div>
+{% if name=='SPF' %}<div class="small muted mt-s">IP المرسل: <span class="mono">{{ A.spf.ip or '—' }}</span> · الدومين: <span class="mono">{{ A.spf.domain or '—' }}</span> · متوافق: {{ 'نعم' if A.spf_aligned else 'لا' }}</div>{% endif %}
+{% if name=='DKIM' %}{% for d in A.dkim %}{% if d.domain %}<div class="small muted mt-s mono">d={{ d.domain }} s={{ d.selector }} {{ d.algorithm }}</div>{% endif %}{% endfor %}<div class="small muted">متوافق: {{ 'نعم' if A.dkim_aligned else 'لا' }}</div>{% endif %}
+{% if name=='DMARC' %}<div class="small muted mt-s mono" style="word-break:break-all">{{ A.dmarc.record or 'لا يوجد سجل DMARC' }}</div>{% endif %}
+</div>{% endfor %}
+</div>
+{% if A.server_says %}<div class="card mt"><h3>{{ icon('server') }}نتيجة خادم الاستلام (Authentication-Results)</h3><pre class="code">{{ A.server_says }}</pre></div>{% endif %}
+<div class="grid g2 mt">
+  <div class="card"><h3>{{ icon('target') }}الأدلة ({{ r.evidence|length }})</h3>{{ evidence(r.evidence) }}</div>
+  <div class="card"><h3>{{ icon('users') }}المرسل والترويسات</h3>
+  <dl class="kv"><dt>دومين المرسل</dt><dd class="mono">{{ r.from_domain or '—' }}</dd><dt>Reply-To</dt><dd class="mono">{{ r.reply_to_domain or '—' }}</dd>
+  <dt>Return-Path</dt><dd class="mono">{{ r.return_path_domain or '—' }}</dd><dt>Message-ID</dt><dd class="mono">{{ r.message_id_domain or '—' }}</dd>
+  <dt>IP المرسل</dt><dd class="mono">{{ r.sending_ip or '—' }}</dd><dt>عدد القفزات</dt><dd>{{ r.received_hops }}</dd>
+  <dt>عمر الدومين</dt><dd>{{ r.reputation.age_days if r.reputation.age_days is not none else ('بريد مجاني' if r.reputation.free_mail else '—') }}{% if r.reputation.age_days is not none %} يوم{% endif %}</dd>
+  <dt>المسجِّل</dt><dd>{{ r.reputation.registrar or '—' }}</dd><dt>X-Mailer</dt><dd class="small">{{ r.headers['X-Mailer'] or '—' }}</dd>
+  <dt>أساليب لغوية</dt><dd>{% for k, v in r.language.items() %}<span class="chip">{{ v }}</span>{% else %}لا يوجد{% endfor %}</dd></dl></div>
+</div>
+<div class="grid g2 mt">
+  <div class="card"><h3>{{ icon('link') }}الروابط ({{ r.links|length }})</h3>
+  {% if r.link_results %}<div class="tbl"><table><tr><th>الرابط</th><th>الحكم</th><th>الدرجة</th></tr>
+  {% for l in r.link_results %}<tr><td><a class="mono trunc" style="max-width:300px" href="{{ url_for('pages.scan_detail', scan_id=l.scan_id) }}">{{ l.url }}</a></td><td>{{ verdict(l.verdict) }}</td><td>{{ l.score }}</td></tr>{% endfor %}</table></div>{% endif %}
+  {% for l in r.links[r.link_results|length:] %}<div class="mono small trunc" style="max-width:100%">{{ l }}</div>{% else %}{% if not r.link_results %}{{ empty('لا توجد روابط.') }}{% endif %}{% endfor %}
+  {% for m in r.link_mismatch %}<div class="ev high mt-s"><span class="t">النص المعروض «{{ m.shown }}» ← الوجهة الحقيقية <span class="mono">{{ m.real }}</span></span></div>{% endfor %}</div>
+  <div class="card"><h3>{{ icon('file') }}المرفقات ({{ r.attachments|length }})</h3>
+  {% for a in r.attachments %}<div class="ev {{ 'high' if a.verdict=='Dangerous' else 'medium' if a.verdict=='Suspicious' else 'low' }}"><span class="t"><b>{{ a.filename }}</b> · {{ a.type }} · {{ a.size|size }}
+  <div class="mono small muted">{{ a.sha256 }}</div>{% for x in a.evidence %}<div class="small">• {{ x }}</div>{% endfor %}</span>{{ verdict(a.verdict) }}</div>
+  {% else %}{{ empty('لا توجد مرفقات.') }}{% endfor %}</div>
+</div>
+<div class="card mt"><h3>{{ icon('doc') }}معاينة النص (كنص فقط)</h3><p class="small" style="white-space:pre-wrap">{{ r.body_preview }}</p>
+<p class="small muted">{{ r.method }}</p></div>
+{% endblock %}
