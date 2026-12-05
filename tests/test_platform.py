@@ -305,6 +305,48 @@ class PlatformTests(unittest.TestCase):
         self.assertEqual(f["decision"], "phishing")
         self.assertEqual(content_model.fuse(0.01, 0.01)["decision"], "legit")
 
+    def test_15_signup_login_reset(self):
+        import re as _re
+        from hyper import create_app, db
+        app = create_app(testing=True)
+        c = app.test_client()
+        ok = {"full_name": "Sara Ali", "email": "Sara@Example.com", "password": "Passw0rd123", "confirm": "Passw0rd123"}
+        self.assertEqual(c.post("/signup", data=dict(ok, confirm="x")).status_code, 400)          # mismatch
+        self.assertEqual(c.post("/signup", data=dict(ok, password="short1", confirm="short1")).status_code, 400)
+        self.assertEqual(c.post("/signup", data=dict(ok, email="bad")).status_code, 400)
+        r = c.post("/signup", data=ok)
+        self.assertEqual(r.status_code, 302)
+        u = db.one("SELECT * FROM users WHERE email='sara@example.com'")
+        self.assertEqual(u["role"], "user")
+        self.assertNotIn("Passw0rd123", u["pw_hash"])
+        self.assertEqual(c.get("/users").status_code, 403)                                   # not admin
+        self.assertEqual(c.post("/intel/refresh/openphish").status_code, 403)
+        self.assertEqual(c.get("/dashboard").status_code, 200)
+        c.post("/logout")
+        self.assertIn("/login", c.get("/dashboard").headers["Location"])
+        d = app.test_client()
+        self.assertEqual(d.post("/signup", data=ok).status_code, 400)                            # duplicate e-mail
+        self.assertIn("مسجّل بالفعل", d.post("/signup", data=ok).get_data(as_text=True))
+        self.assertIn("غير صحيحة", d.post("/login", data={"username": "sara@example.com", "password": "nope"},
+                                          follow_redirects=True).get_data(as_text=True))
+        r = d.post("/login", data={"username": "SARA@example.com", "password": "Passw0rd123"})
+        self.assertIn("/dashboard", r.headers["Location"])
+        # forgot -> reset with a token (mail not configured: token taken from the admin flow)
+        e = app.test_client()
+        self.assertEqual(e.post("/forgot", data={"email": "nobody@example.com"}).status_code, 302)   # no enumeration
+        e.post("/forgot", data={"email": "sara@example.com"})
+        self.assertTrue(db.one("SELECT 1 x FROM password_resets WHERE user_id=?", (u["id"],)))
+        a = app.test_client()
+        a.post("/login", data={"username": "admin", "password": "Str0ngPass!"})
+        page = a.post("/users", data={"action": "reset_link", "uid": u["id"]}, follow_redirects=True).get_data(as_text=True)
+        link = _re.search(r"(/reset/[A-Za-z0-9_\-]+)", page).group(1)
+        self.assertEqual(e.post(link, data={"password": "N3wPassword", "confirm": "N3wPassword"}).status_code, 302)
+        self.assertIn("غير صالح", e.get(link, follow_redirects=True).get_data(as_text=True))       # single use
+        self.assertIn("/dashboard", e.post("/login", data={"username": "sara@example.com",
+                                                          "password": "N3wPassword"}).headers["Location"])
+        # admin unaffected
+        self.assertIn("/dashboard", app.test_client().post("/login", data={"username": "admin", "password": "Str0ngPass!"}).headers["Location"])
+
 
 def scanner_finder():
     from hyper.services import scanner

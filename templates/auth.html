@@ -7,14 +7,35 @@
 <div class="auth-wrap"><div class="card auth page">
 <div class="logo"><svg><use href="#i-shield"/></svg></div>
 <h2>Hyper Phishing Detection</h2>
-<p class="c">{{ 'أول تشغيل: أنشئ حساب مدير النظام' if mode=='setup' else 'منصة كشف التصيد واستخبارات التهديدات' }}</p>
-{% with msgs = get_flashed_messages(with_categories=true) %}{% for c, m in msgs %}<div class="flash {{ c }}">{{ m }}</div>{% endfor %}{% endwith %}
+{% set T = {'setup':'أول تشغيل: أنشئ حساب مدير النظام','login':'تسجيل الدخول إلى منصة كشف التصيد','signup':'إنشاء حساب جديد','forgot':'استعادة كلمة المرور','reset':'تعيين كلمة مرور جديدة'} %}
+<p class="c">{{ T[mode] }}</p>
+{% with msgs = get_flashed_messages(with_categories=true) %}{% for c, m in msgs %}<div class="flash {{ c }}" style="word-break:break-all">{{ m }}</div>{% endfor %}{% endwith %}
+{% if mode == 'signup' %}
+<form method="post" novalidate>
+<input name="full_name" placeholder="الاسم الكامل" required value="{{ (form or {}).full_name or '' }}" autocomplete="name">
+<input name="email" type="email" placeholder="البريد الإلكتروني" required dir="ltr" value="{{ (form or {}).email or '' }}" autocomplete="email">
+<input name="password" type="password" placeholder="كلمة المرور (8 أحرف على الأقل، حروف وأرقام)" required dir="ltr" autocomplete="new-password">
+<input name="confirm" type="password" placeholder="تأكيد كلمة المرور" required dir="ltr" autocomplete="new-password">
+<button class="btn w100" style="justify-content:center">إنشاء الحساب</button></form>
+<p class="small mt" style="text-align:center">لديك حساب؟ <a href="{{ url_for('auth.login') }}">سجّل الدخول</a></p>
+{% elif mode == 'forgot' %}
+<form method="post"><input name="email" type="email" placeholder="البريد الإلكتروني المسجّل" required dir="ltr" autocomplete="email">
+<button class="btn w100" style="justify-content:center">أرسل رابط إعادة التعيين</button></form>
+<p class="small mt" style="text-align:center"><a href="{{ url_for('auth.login') }}">رجوع لتسجيل الدخول</a></p>
+{% elif mode == 'reset' %}
+<form method="post"><input name="password" type="password" placeholder="كلمة المرور الجديدة" required dir="ltr" autocomplete="new-password">
+<input name="confirm" type="password" placeholder="تأكيد كلمة المرور" required dir="ltr" autocomplete="new-password">
+<button class="btn w100" style="justify-content:center">حفظ كلمة المرور</button></form>
+{% else %}
 <form method="post">
 {% if mode=='setup' %}<input name="full_name" placeholder="الاسم الكامل">{% endif %}
-<input name="username" placeholder="اسم المستخدم" required autocomplete="username" dir="ltr">
-<input name="password" type="password" placeholder="كلمة المرور{{ ' (8 أحرف على الأقل)' if mode=='setup' }}" required autocomplete="{{ 'new-password' if mode=='setup' else 'current-password' }}" dir="ltr">
+<input name="username" placeholder="{{ 'اسم المستخدم' if mode=='setup' else 'البريد الإلكتروني أو اسم المستخدم' }}" required autocomplete="username" dir="ltr">
+<input name="password" type="password" placeholder="كلمة المرور{{ ' (8 أحرف على الأقل)' if mode=='setup' else '' }}" required autocomplete="{{ 'new-password' if mode=='setup' else 'current-password' }}" dir="ltr">
 <button class="btn w100" style="justify-content:center">{{ 'إنشاء الحساب' if mode=='setup' else 'دخول' }}</button></form>
-{% if mode=='login' and guests %}<div class="row mt" style="justify-content:center"><span class="small muted">أو</span></div>
-<form method="post" action="{{ url_for('auth.guest') }}" class="mt-s"><button class="btn ghost w100" style="justify-content:center">جرّب المنصة كضيف (حساب تجريبي معزول)</button></form>{% endif %}
+{% if mode=='login' %}
+<div class="row mt" style="justify-content:space-between"><a class="small" href="{{ url_for('auth.forgot') }}">نسيت كلمة المرور؟</a>
+<a class="small" href="{{ url_for('auth.signup') }}">إنشاء حساب جديد</a></div>
+{% if guests %}<form method="post" action="{{ url_for('auth.guest') }}" class="mt"><button class="btn ghost w100" style="justify-content:center">جرّب المنصة كضيف (حساب تجريبي معزول)</button></form>{% endif %}
+{% endif %}{% endif %}
 <p class="small muted mt" style="text-align:center"><a href="{{ url_for('pages.landing') }}">← عن المشروع</a></p>
 </div></div></body></html>

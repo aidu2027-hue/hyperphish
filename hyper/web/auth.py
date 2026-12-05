@@ -1,9 +1,13 @@
 """Users, roles and login (session based). The REST API keeps its own X-API-Key."""
 
 import functools
+import hashlib
 import os
+import re
 import secrets
+import smtplib
 import time
+from email.message import EmailMessage
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -11,9 +15,11 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from .. import config, db
 
 bp = Blueprint("auth", __name__)
-ROLE_AR = {"admin": "مدير النظام", "analyst": "محلل أمني", "viewer": "مشاهد", "demo": "حساب تجريبي"}
-RANK = {"viewer": 0, "demo": 1, "analyst": 1, "admin": 2}
-OPEN_ENDPOINTS = {"auth.login", "auth.setup", "auth.guest", "static", "pages.landing", "pages.robots", "pages.sitemap", "pages.healthz", "pages.cron_feeds"}
+ROLE_AR = {"admin": "مدير النظام", "analyst": "محلل أمني", "viewer": "مشاهد", "user": "مستخدم", "demo": "حساب تجريبي"}
+RANK = {"viewer": 0, "demo": 1, "user": 1, "analyst": 1, "admin": 2}
+EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[A-Za-z]{2,}$")
+RESET_TTL_MIN = 30
+OPEN_ENDPOINTS = {"auth.login", "auth.setup", "auth.guest", "auth.signup", "auth.forgot", "auth.reset", "static", "pages.landing", "pages.robots", "pages.sitemap", "pages.healthz", "pages.cron_feeds"}
 DEMO_BLOCKED = {"auth.users", "pages.intel_refresh"}      # demo accounts cannot touch shared data
 _FAILS, _GUEST_IPS = {}, {}
 GUEST_TTL_H = 24
@@ -80,7 +86,7 @@ def init_app(app):
         g.user = current_user()
         if not g.user:
             return redirect(url_for("auth.login", next=request.full_path if request.method == "GET" else None))
-        if g.user["role"] == "demo":
+        if g.user["role"] in db.ISOLATED_ROLES:
             g.db_path = os.path.join(config.DEMO_DIR, f"u{g.user['id']}.db")
             g.db_prefix = f"d{g.user['id']}_"
             if request.endpoint in DEMO_BLOCKED:
@@ -142,7 +148,8 @@ def login():
         if len(fails) >= 8:
             flash("محاولات كثيرة خاطئة. حاول بعد 5 دقائق.", "error")
             return render_template("auth.html", mode="login"), 429
-        u = db.one("SELECT * FROM users WHERE username=? AND active=1", ((request.form.get("username") or "").strip(),))
+        ident = (request.form.get("username") or "").strip()
+        u = db.one("SELECT * FROM users WHERE (username=? OR email=?) AND active=1", (ident, ident.lower()))
         if u and check_password_hash(u["pw_hash"], request.form.get("password") or ""):
             session.clear()
             session["uid"] = u["id"]
@@ -153,7 +160,7 @@ def login():
             return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") and nxt != "/?" else url_for("pages.overview"))
         _FAILS[ip] = fails + [time.time()]
         db.audit((request.form.get("username") or "")[:40], "محاولة دخول فاشلة", ip)
-        flash("اسم المستخدم أو كلمة المرور غير صحيحة.", "error")
+        flash("البريد الإلكتروني (أو اسم المستخدم) أو كلمة المرور غير صحيحة.", "error")
     return render_template("auth.html", mode="login", guests=config.GUESTS)
 
 
@@ -179,6 +186,15 @@ def users():
                            (u, request.form.get("full_name") or u, generate_password_hash(p), role, db.now()))
                 db.audit(g.user["username"], "إضافة مستخدم", f"{u} ({role})")
                 flash(f"تمت إضافة المستخدم {u}.", "ok")
+        elif act == "reset_link":
+            uid = request.form.get("uid", type=int)
+            target = db.one("SELECT id,username FROM users WHERE id=?", (uid,)) or abort(404)
+            token = secrets.token_urlsafe(32)
+            db.execute("INSERT INTO password_resets(user_id,token_hash,created_at) VALUES(?,?,?)",
+                       (uid, hashlib.sha256(token.encode()).hexdigest(), db.now()))
+            db.audit(g.user["username"], "إنشاء رابط استعادة", target["username"])
+            flash(f"رابط استعادة كلمة المرور للمستخدم {target['username']} (صالح {RESET_TTL_MIN} دقيقة، أرسله له): "
+                  + url_for("auth.reset", token=token, _external=True), "ok")
         elif act in ("role", "toggle", "reset"):
             uid = request.form.get("uid", type=int)
             target = db.one("SELECT * FROM users WHERE id=?", (uid,)) or abort(404)
@@ -195,6 +211,145 @@ def users():
                 db.audit(g.user["username"], "تغيير كلمة مرور", target["username"])
                 flash("تم تغيير كلمة المرور.", "ok")
         return redirect(url_for("auth.users"))
-    rows = db.query("SELECT id,username,full_name,role,active,created_at,last_login FROM users ORDER BY id")
+    rows = db.query("SELECT id,username,email,full_name,role,active,created_at,last_login FROM users "
+                    "WHERE username NOT LIKE 'guest-%' ORDER BY id")
     log = db.query("SELECT * FROM audit ORDER BY id DESC LIMIT 80")
-    return render_template("users.html", active="users", rows=rows, log=log, roles=db.ROLES)
+    pending = db.query("SELECT r.created_at, u.id uid, u.email FROM password_resets r JOIN users u ON u.id=r.user_id "
+                       "WHERE r.used=0 AND r.created_at >= datetime('now','-1 day') ORDER BY r.id DESC LIMIT 20")
+    return render_template("users.html", active="users", rows=rows, log=log, roles=db.ROLES, pending=pending)
+
+
+# ------------------------------------------------------------------ self sign-up, password reset
+_SIGNUP_IPS, _FORGOT_IPS = {}, {}
+
+
+def _client_ip():
+    return request.remote_addr or "?"
+
+
+def _limited(store, limit, window=3600):
+    ip = _client_ip()
+    hits = [t for t in store.get(ip, []) if time.time() - t < window]
+    if len(hits) >= limit:
+        return True
+    store[ip] = hits + [time.time()]
+    return False
+
+
+def password_problem(pw, confirm):
+    if len(pw) < 8:
+        return "كلمة المرور يجب أن تكون 8 أحرف على الأقل."
+    if not re.search(r"[A-Za-z\u0600-\u06FF]", pw) or not re.search(r"\d", pw):
+        return "كلمة المرور يجب أن تحتوي على حروف وأرقام."
+    if pw != confirm:
+        return "كلمتا المرور غير متطابقتين."
+    return None
+
+
+@bp.route("/signup", methods=["GET", "POST"])
+def signup():
+    if g.get("user"):
+        return redirect(url_for("pages.overview"))
+    form = {}
+    if request.method == "POST":
+        form = {k: (request.form.get(k) or "").strip() for k in ("full_name", "email")}
+        email = form["email"].lower()
+        pw, confirm = request.form.get("password") or "", request.form.get("confirm") or ""
+        err = None
+        if len(form["full_name"]) < 3:
+            err = "اكتب الاسم الكامل (3 أحرف على الأقل)."
+        elif not EMAIL_RE.match(email):
+            err = "البريد الإلكتروني غير صحيح."
+        else:
+            err = password_problem(pw, confirm)
+        if not err and db.one("SELECT 1 x FROM users WHERE email=? OR username=?", (email, email)):
+            err = "هذا البريد الإلكتروني مسجّل بالفعل. سجّل الدخول أو استخدم «نسيت كلمة المرور»."
+        if not err and _limited(_SIGNUP_IPS, 5):
+            err = "تم إنشاء عدد كبير من الحسابات من جهازك. حاول بعد ساعة."
+        if err:
+            flash(err, "error")
+            return render_template("auth.html", mode="signup", form=form), 400
+        uid = db.execute("INSERT INTO users(username,email,full_name,pw_hash,role,created_at) VALUES(?,?,?,?,?,?)",
+                         (email, email, form["full_name"], generate_password_hash(pw), "user", db.now()))
+        db.audit(email, "إنشاء حساب جديد", _client_ip())
+        session.clear()
+        session["uid"] = uid
+        session.permanent = True
+        flash("تم إنشاء حسابك بنجاح. مرحبًا بك في HyperPhish — بياناتك وفحوصاتك خاصة بك.", "ok")
+        return redirect(url_for("pages.overview"))
+    return render_template("auth.html", mode="signup", form=form)
+
+
+def _send_reset_mail(to, link):
+    """Sends the reset link when an SMTP server is configured (SMTP_HOST, SMTP_USER, SMTP_PASSWORD, SMTP_FROM)."""
+    host = os.environ.get("SMTP_HOST")
+    if not host:
+        return False
+    msg = EmailMessage()
+    msg["Subject"] = "HyperPhish — استعادة كلمة المرور"
+    msg["From"] = os.environ.get("SMTP_FROM") or os.environ.get("SMTP_USER")
+    msg["To"] = to
+    msg.set_content(f"لإعادة تعيين كلمة المرور افتح الرابط التالي خلال {RESET_TTL_MIN} دقيقة:\n{link}\n\n"
+                    "إذا لم تطلب ذلك فتجاهل هذه الرسالة.")
+    try:
+        with smtplib.SMTP(host, int(os.environ.get("SMTP_PORT", "587")), timeout=20) as s:
+            s.starttls()
+            s.login(os.environ.get("SMTP_USER", ""), os.environ.get("SMTP_PASSWORD", ""))
+            s.send_message(msg)
+        return True
+    except (OSError, smtplib.SMTPException):
+        return False
+
+
+@bp.route("/forgot", methods=["GET", "POST"])
+def forgot():
+    if request.method == "POST":
+        email = (request.form.get("email") or "").strip().lower()
+        if not EMAIL_RE.match(email):
+            flash("البريد الإلكتروني غير صحيح.", "error")
+            return render_template("auth.html", mode="forgot"), 400
+        if _limited(_FORGOT_IPS, 5):
+            flash("طلبات كثيرة. حاول بعد ساعة.", "error")
+            return render_template("auth.html", mode="forgot"), 429
+        u = db.one("SELECT id,email FROM users WHERE email=? AND active=1", (email,))
+        if u:
+            token = secrets.token_urlsafe(32)
+            db.execute("INSERT INTO password_resets(user_id,token_hash,created_at) VALUES(?,?,?)",
+                       (u["id"], hashlib.sha256(token.encode()).hexdigest(), db.now()))
+            link = url_for("auth.reset", token=token, _external=True)
+            sent = _send_reset_mail(email, link)
+            db.audit(email, "طلب استعادة كلمة المرور", "أُرسل بالبريد" if sent else "بانتظار المدير")
+        # same answer whether the e-mail exists or not (no account enumeration)
+        flash("إذا كان البريد مسجّلًا لدينا فسيصلك رابط إعادة التعيين. إذا لم يصلك خلال دقائق، "
+              "تواصل مع مدير المنصة ليرسل لك الرابط.", "ok")
+        return redirect(url_for("auth.login"))
+    return render_template("auth.html", mode="forgot")
+
+
+def _valid_reset(token):
+    row = db.one("SELECT * FROM password_resets WHERE token_hash=? AND used=0",
+                 (hashlib.sha256((token or "").encode()).hexdigest(),))
+    if not row:
+        return None
+    age = db.one("SELECT (julianday('now') - julianday(?)) * 1440 m", (row["created_at"],))["m"]
+    return row if age is not None and age <= RESET_TTL_MIN else None
+
+
+@bp.route("/reset/<token>", methods=["GET", "POST"])
+def reset(token):
+    row = _valid_reset(token)
+    if not row:
+        flash("رابط إعادة التعيين غير صالح أو منتهي الصلاحية. اطلب رابطًا جديدًا.", "error")
+        return redirect(url_for("auth.forgot"))
+    if request.method == "POST":
+        pw, confirm = request.form.get("password") or "", request.form.get("confirm") or ""
+        err = password_problem(pw, confirm)
+        if err:
+            flash(err, "error")
+            return render_template("auth.html", mode="reset", token=token), 400
+        db.execute("UPDATE users SET pw_hash=? WHERE id=?", (generate_password_hash(pw), row["user_id"]))
+        db.execute("UPDATE password_resets SET used=1 WHERE user_id=?", (row["user_id"],))
+        db.audit(str(row["user_id"]), "تغيير كلمة المرور عبر رابط الاستعادة")
+        flash("تم تغيير كلمة المرور. سجّل الدخول الآن.", "ok")
+        return redirect(url_for("auth.login"))
+    return render_template("auth.html", mode="reset", token=token)

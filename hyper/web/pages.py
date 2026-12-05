@@ -200,7 +200,7 @@ _QUOTA = {}
 def _quota():
     """Demo accounts: at most 30 analyses per hour (protects the free VirusTotal quota)."""
     u = g.get("user") or {}
-    if u.get("role") != "demo":
+    if u.get("role") not in ("demo", "user"):
         return True
     now = __import__("time").time()
     q = [t for t in _QUOTA.get(u["id"], []) if now - t < 3600]

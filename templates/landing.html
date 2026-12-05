@@ -31,7 +31,8 @@ footer{text-align:center;color:var(--muted);font-size:12.5px;padding:30px 0}</st
   <p>Hyper Phishing Detection تحلل الروابط ورسائل البريد ورموز QR والملفات عبر طبقات متعددة: نماذج تعلم آلي مدرّبة من الفريق، تحليل محتوى الصفحات وسلوكها، البنية التحتية، ومصادر استخبارات التهديدات — مع إدارة حوادث كاملة ومساعد أمني ذكي.</p>
   <div class="row" style="justify-content:center">
    {% if guests %}<form method="post" action="{{ url_for('auth.guest') }}"><button class="btn">{{ '' }}<svg><use href="#i-bolt"/></svg>جرّب المنصة الآن (حساب تجريبي)</button></form>{% endif %}
-   <a class="btn ghost" href="{{ url_for('auth.login') }}">دخول الفريق</a></div>
+   <a class="btn ghost" href="{{ url_for('auth.signup') }}">إنشاء حساب</a>
+   <a class="btn ghost" href="{{ url_for('auth.login') }}">تسجيل الدخول</a></div>
  </section>
  <div class="grid g4">
   <div class="card kpi"><div class="lab"><span class="ic">{{ '' }}<svg><use href="#i-link"/></svg></span>نموذج الروابط</div><div class="val">{{ '%.3f'|format(model.test.roc_auc) if model else '—' }}</div><div class="sub">ROC-AUC على دومينات لم يرها التدريب</div></div>

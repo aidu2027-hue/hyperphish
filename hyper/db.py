@@ -70,7 +70,11 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS audit (
     id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL, user TEXT, action TEXT, target TEXT
 );
-CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT)
+CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS password_resets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, token_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL, used INTEGER DEFAULT 0
+)
 """
 
 JSON_COLS = ("layers", "evidence", "summary", "result")
@@ -82,7 +86,7 @@ def now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
-MAIN_ONLY = re.compile(r"\b(users|audit|iocs|feed_runs|kv)\b", re.I)
+MAIN_ONLY = re.compile(r"\b(users|audit|iocs|feed_runs|kv|password_resets)\b", re.I)
 TENANT = re.compile(r"\b(scans|incidents|incident_notes|emails|files)\b")
 _READY = set()
 REMOTE = remote_db.enabled()
@@ -166,14 +170,25 @@ def connect(sql=""):
     return con
 
 
+def _migrate(con):
+    """Add columns introduced after the first release (safe to run many times)."""
+    cols = {r["name"] for r in con.execute("PRAGMA table_info(users)").fetchall()}
+    if "email" not in cols:
+        con.execute("ALTER TABLE users ADD COLUMN email TEXT")
+    con.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_users_email ON users(email)")
+
+
 def init():
     if REMOTE:
         _READY.discard("remote:")
-        connect()
+        with connect("users") as con:
+            _migrate(con)
         return
     _READY.discard(config.DB_PATH)
     with _LOCK, connect() as con:
         con.executescript(SCHEMA)
+        _migrate(con)
+        con.commit()
 
 
 def _row(r):
@@ -275,7 +290,8 @@ def upsert_iocs(rows, source):
     return added
 
 
-ROLES = ("admin", "analyst", "viewer", "demo")
+ROLES = ("admin", "analyst", "viewer", "user", "demo")
+ISOLATED_ROLES = ("user", "demo")   # self-registered and guest accounts work in their own data space
 
 
 def audit(user, action, target=""):
