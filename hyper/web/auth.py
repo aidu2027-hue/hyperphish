@@ -13,7 +13,7 @@ from .. import config, db
 bp = Blueprint("auth", __name__)
 ROLE_AR = {"admin": "مدير النظام", "analyst": "محلل أمني", "viewer": "مشاهد", "demo": "حساب تجريبي"}
 RANK = {"viewer": 0, "demo": 1, "analyst": 1, "admin": 2}
-OPEN_ENDPOINTS = {"auth.login", "auth.setup", "auth.guest", "static", "pages.landing", "pages.robots", "pages.sitemap", "pages.healthz"}
+OPEN_ENDPOINTS = {"auth.login", "auth.setup", "auth.guest", "static", "pages.landing", "pages.robots", "pages.sitemap", "pages.healthz", "pages.cron_feeds"}
 DEMO_BLOCKED = {"auth.users", "pages.intel_refresh"}      # demo accounts cannot touch shared data
 _FAILS, _GUEST_IPS = {}, {}
 GUEST_TTL_H = 24
@@ -33,6 +33,7 @@ def _cleanup_guests():
                    (f"-{GUEST_TTL_H} hours",))
     for u in old:
         db.execute("DELETE FROM users WHERE id=?", (u["id"],))
+        db.drop_tenant(f"d{u['id']}_")
         try:
             os.remove(os.path.join(config.DEMO_DIR, f"u{u['id']}.db"))
         except OSError:
@@ -81,6 +82,7 @@ def init_app(app):
             return redirect(url_for("auth.login", next=request.full_path if request.method == "GET" else None))
         if g.user["role"] == "demo":
             g.db_path = os.path.join(config.DEMO_DIR, f"u{g.user['id']}.db")
+            g.db_prefix = f"d{g.user['id']}_"
             if request.endpoint in DEMO_BLOCKED:
                 abort(403)
         # viewers can read everything but cannot change anything

@@ -99,7 +99,7 @@ def _reg(host, find_domain):
 
 def analyze(url, find_domain):
     out = {"layer": "content", "status": "ok", "facts": {}, "evidence": [], "score": 0, "verdict": "موقع آمن",
-           "method": "قواعد (نموذج المحتوى المدرَّب: قيد التطوير)"}
+           "method": "نموذج المحتوى المدرَّب content-v1 + قواعد أدلة سلوكية"}
     try:
         if is_internal_host(urlparse(url).hostname or ""):        # first hop (every redirect is checked in fetch)
             raise BlockedTarget(f"{urlparse(url).hostname} يشير إلى عنوان داخلي")

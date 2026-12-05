@@ -1,1 +1,1 @@
-https://hyperphish.onrender.com
+https://hyperphish.vercel.app

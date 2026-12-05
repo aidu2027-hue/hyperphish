@@ -3,4 +3,4 @@
 Multi-Layer AI-Powered Phishing Detection and Threat Intelligence System (Arabic SOC platform).
 Graduation project — Delta University for Science and Technology.
 
-Live: https://hyperphish.onrender.com
+Live: https://hyperphish.vercel.app

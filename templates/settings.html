@@ -23,6 +23,10 @@ POST /api/v1/scan · /api/v1/email (eml) · /api/v1/file (file)
 GET  /api/v1/scans · /scans/&lt;id&gt; · /stats · /iocs?q= · /campaigns · /export/stix
 GET/POST /api/v1/incidents · PATCH /api/v1/incidents/&lt;id&gt;</pre>
 <p class="small muted mt-s">حد 10 فحوصات في الدقيقة لكل عميل. إضافة المتصفح في مجلد <code>extension/</code> (Chrome ← Extensions ← Load unpacked).</p>
-<p class="small muted">قاعدة البيانات: <code class="mono">{{ db_path }}</code></p></div>
+<p class="small muted">قاعدة البيانات: <code class="mono">{{ 'Turso (سحابية دائمة)' if db_remote else db_path }}</code></p>
+{% if can('admin') %}<hr><h3>{{ icon('upload') }}استيراد نسخة احتياطية</h3>
+<form method="post" action="{{ url_for('pages.import_backup') }}" enctype="multipart/form-data" class="row">
+<input type="file" name="db" accept=".db" required><button class="btn ghost sm">استيراد</button></form>
+<p class="small muted">ملف <code>instance/hyper.db</code> من الجهاز: يُدمج مع البيانات الحالية بدون حذف شيء.</p>{% endif %}</div>
 </div>
 {% endblock %}

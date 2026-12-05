@@ -51,8 +51,8 @@ def create_app(testing=False):
     if config.PUBLIC:                      # behind the hosting proxy (HTTPS terminated there)
         from werkzeug.middleware.proxy_fix import ProxyFix
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
-    app.secret_key = config.secret("FLASK_SECRET")
     db.init()
+    app.secret_key = config.secret("FLASK_SECRET")
     auth.init_app(app)
     app.register_blueprint(auth.bp)
     app.register_blueprint(pages_bp)
@@ -63,7 +63,7 @@ def create_app(testing=False):
         resp.headers.setdefault("X-Content-Type-Options", "nosniff")
         resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         resp.headers.setdefault("Referrer-Policy", "no-referrer")
-        if request.endpoint not in ("pages.landing", "pages.robots", "pages.sitemap", "pages.healthz", "static"):
+        if request.endpoint not in ("pages.landing", "pages.robots", "pages.sitemap", "pages.healthz", "static", "pages.cron_feeds"):
             resp.headers["X-Robots-Tag"] = "noindex, nofollow"      # private pages never go to search engines
         if config.PUBLIC:
             resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
@@ -87,9 +87,9 @@ def create_app(testing=False):
     def _globals():
         return {"APP_VERSION": config.APP_VERSION}
 
-    if not testing:
+    if not testing and not config.SERVERLESS:
         persist.start()
     hours = float(os.environ.get("HYPER_FEED_HOURS", "6"))
-    if not testing and hours > 0 and os.environ.get("WERKZEUG_RUN_MAIN") != "false":
+    if not testing and not config.SERVERLESS and hours > 0 and os.environ.get("WERKZEUG_RUN_MAIN") != "false":
         _feed_scheduler(hours)
     return app

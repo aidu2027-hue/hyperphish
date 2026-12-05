@@ -7,7 +7,7 @@ import sqlite3
 import threading
 from datetime import datetime, timezone
 
-from . import config
+from . import config, remote_db
 
 _LOCK = threading.Lock()
 
@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS audit (
     id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL, user TEXT, action TEXT, target TEXT
 );
+CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT)
 """
 
 JSON_COLS = ("layers", "evidence", "summary", "result")
@@ -81,8 +82,59 @@ def now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
-MAIN_ONLY = re.compile(r"\b(users|audit|iocs|feed_runs)\b", re.I)
+MAIN_ONLY = re.compile(r"\b(users|audit|iocs|feed_runs|kv)\b", re.I)
+TENANT = re.compile(r"\b(scans|incidents|incident_notes|emails|files)\b")
 _READY = set()
+REMOTE = remote_db.enabled()
+
+
+def _tenant_prefix():
+    """On the remote database each demo account gets its own tables (d<id>_scans, ...) instead of its own file."""
+    try:
+        from flask import g, has_request_context
+        if has_request_context() and g.get("db_prefix"):
+            return g.db_prefix
+    except ImportError:
+        pass
+    return ""
+
+
+def _remote(sql):
+    pre = "" if MAIN_ONLY.search(sql or "") else _tenant_prefix()
+    key = "remote:" + pre
+    if key not in _READY:
+        schema = SCHEMA if not pre else ";".join(
+            st for st in SCHEMA.split(";") if TENANT.search(st) and not MAIN_ONLY.search(st))
+        con = remote_db.Connection()
+        con.executescript(TENANT.sub(lambda m: pre + m.group(1), schema) if pre else schema)
+        _READY.add(key)
+    return remote_db.Connection(), pre
+
+
+class _Prefixed:
+    def __init__(self, con, pre):
+        self.con, self.pre = con, pre
+
+    def execute(self, sql, args=()):
+        return self.con.execute(TENANT.sub(lambda m: self.pre + m.group(1), sql) if self.pre else sql, args)
+
+    def executescript(self, script):
+        return self.con.executescript(script)
+
+    def commit(self):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def drop_tenant(prefix):
+    if REMOTE and prefix:
+        remote_db.pipeline([(f"DROP TABLE IF EXISTS {prefix}{t}", ()) for t in
+                            ("incident_notes", "incidents", "scans", "emails", "files")])
 
 
 def path_for(sql=""):
@@ -99,6 +151,9 @@ def path_for(sql=""):
 
 
 def connect(sql=""):
+    if REMOTE:
+        con, pre = _remote(sql)
+        return _Prefixed(con, pre)
     path = path_for(sql)
     if path not in _READY:
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -112,6 +167,10 @@ def connect(sql=""):
 
 
 def init():
+    if REMOTE:
+        _READY.discard("remote:")
+        connect()
+        return
     _READY.discard(config.DB_PATH)
     with _LOCK, connect() as con:
         con.executescript(SCHEMA)
@@ -195,6 +254,14 @@ def add_note(iid, author, text):
 def upsert_iocs(rows, source):
     """rows: iterable of (type, value, tags). Returns how many were new."""
     t, added = now(), 0
+    if REMOTE:                                   # batched: one HTTPS round trip per 300 IOCs
+        rows = list(rows)
+        before = one("SELECT COUNT(*) n FROM iocs")["n"]
+        for i in range(0, len(rows), 300):
+            remote_db.pipeline([("INSERT INTO iocs(type,value,source,first_seen,last_seen,tags) VALUES(?,?,?,?,?,?) "
+                                 "ON CONFLICT(type,value,source) DO UPDATE SET last_seen=excluded.last_seen",
+                                 (typ, value, source, t, t, tags)) for typ, value, tags in rows[i:i + 300]])
+        return one("SELECT COUNT(*) n FROM iocs")["n"] - before
     with _LOCK, connect("iocs") as con:
         for typ, value, tags in rows:
             cur = con.execute("INSERT OR IGNORE INTO iocs(type,value,source,first_seen,last_seen,tags) "
@@ -223,3 +290,12 @@ def save_json_row(table, fields):
     cols = ",".join(fields)
     return execute(f"INSERT INTO {table}(created_at,{cols}) VALUES(?,{','.join('?' * len(fields))})",
                    (now(), *fields.values()))
+
+
+def kv_get_or_set(key, factory):
+    """Shared secret/value stored in the database (stable across serverless instances)."""
+    row = one("SELECT v FROM kv WHERE k=?", (key,))
+    if row:
+        return row["v"]
+    execute("INSERT OR IGNORE INTO kv(k,v) VALUES(?,?)", (key, factory()))
+    return one("SELECT v FROM kv WHERE k=?", (key,))["v"]

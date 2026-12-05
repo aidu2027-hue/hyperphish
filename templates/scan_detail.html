@@ -23,7 +23,7 @@
 <div class="grid g2 mt">
   <div class="card"><h3>{{ icon('layers') }}كيف تم اتخاذ القرار</h3>
     {% for st in s.summary %}<div class="step"><span class="k"><i class="dot {{ st.level }}"></i>{{ st.layer }}</span><span>{{ st.text }}</span></div>{% endfor %}
-    <p class="small muted mt-s">محرك المخاطر: نقاط قابلة للتفسير عبر كل الطبقات (الأوزان مكتوبة وظاهرة — الدمج المتعلَّم Learned Fusion قيد التدريب).</p></div>
+    <p class="small muted mt-s">القرار النهائي: الدمج المتعلَّم (رابط + محتوى) مع Conformal، تُضاف إليه أدلة البنية التحتية والاستخبارات وVirusTotal بأوزان مكتوبة وظاهرة.</p></div>
   <div class="card"><h3>{{ icon('target') }}الأدلة المرصودة ({{ s.evidence|length }})</h3>{{ evidence(s.evidence) }}</div>
 </div>
 
@@ -46,7 +46,7 @@
     <hr>
   {% endif %}
   {% if c.status == 'ok' %}
-    <dl class="kv"><dt>الحكم</dt><dd>{{ c.verdict }} ({{ c.score }} نقطة)</dd><dt>العنوان</dt><dd>{{ f.title or '—' }}</dd>
+    <dl class="kv"><dt>قواعد الأدلة</dt><dd>{{ c.verdict }} ({{ c.score }} نقطة)</dd><dt>العنوان</dt><dd>{{ f.title or '—' }}</dd>
     <dt>الرابط النهائي</dt><dd class="mono" style="word-break:break-all">{{ f.final_url }}</dd>
     <dt>التحويلات</dt><dd>{{ f.redirects }}</dd>
     <dt>نماذج / كلمات مرور</dt><dd>{{ f.forms }} / {{ f.password_fields }}</dd><dt>دخول لموقع خارجي</dt><dd>{{ f.external_login_forms }}</dd>
@@ -76,8 +76,8 @@
 {% if i.status == 'ok' %}
 <div class="grid g4">
   <dl class="kv"><dt>IP</dt><dd class="mono">{{ i.ip or '—' }}</dd><dt>الشبكة</dt><dd>{{ (i.ip_owner or {}).network or '—' }}</dd><dt>الدولة</dt><dd>{{ (i.ip_owner or {}).country or '—' }}</dd></dl>
-  <dl class="kv"><dt>عمر الدومين</dt><dd>{{ (i.whois or {}).age_days if (i.whois or {}).age_days is not none else '?' }} يوم</dd><dt>التسجيل</dt><dd>{{ ((i.whois or {}).created or '—')[:10] }}</dd><dt>المسجِّل</dt><dd>{{ (i.whois or {}).registrar or '—' }}</dd></dl>
-  <dl class="kv"><dt>مُصدر TLS</dt><dd>{{ (i.tls or {}).issuer or '—' }}</dd><dt>عمر الشهادة</dt><dd>{{ (i.tls or {}).age_days if (i.tls or {}).age_days is not none else '?' }} يوم</dd><dt>تغطي المضيف</dt><dd>{{ 'نعم' if (i.tls or {}).covers_host else 'لا' }}</dd></dl>
+  <dl class="kv"><dt>عمر الدومين</dt><dd>{% if (i.whois or {}).age_days is number %}{{ i.whois.age_days }} يوم{% else %}غير متاح{% endif %}</dd><dt>التسجيل</dt><dd>{{ ((i.whois or {}).created or '—')[:10] }}</dd><dt>المسجِّل</dt><dd>{{ (i.whois or {}).registrar or '—' }}</dd></dl>
+  <dl class="kv"><dt>مُصدر TLS</dt><dd>{{ (i.tls or {}).issuer or '—' }}</dd><dt>عمر الشهادة</dt><dd>{% if (i.tls or {}).age_days is number %}{{ i.tls.age_days }} يوم{% else %}—{% endif %}</dd><dt>تغطي المضيف</dt><dd>{% if (i.tls or {}).issuer %}{{ 'نعم' if i.tls.covers_host else 'لا' }}{% else %}لا يوجد TLS{% endif %}</dd></dl>
   <dl class="kv"><dt>NS</dt><dd class="small mono">{{ ((i.dns or {}).ns or [])|join(', ') or '—' }}</dd><dt>MX</dt><dd class="small mono">{{ ((i.dns or {}).mx or [])|join(', ') or 'لا يوجد' }}</dd><dt>SPF</dt><dd>{{ 'موجود' if (i.dns or {}).spf else 'لا يوجد' }}</dd></dl>
 </div>
 {% else %}<p class="muted">لم يُطلب تحليل البنية التحتية في هذا الفحص.</p>{% endif %}</div>

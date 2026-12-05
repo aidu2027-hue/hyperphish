@@ -1,3 +1,0 @@
-User-agent: *
-Allow: /
-Sitemap: https://aidu2027-hue.github.io/hyperphish/sitemap.xml

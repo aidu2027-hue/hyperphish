@@ -1,6 +1,7 @@
 """HTML pages of the platform."""
 
 import json
+import os
 import sys
 from urllib.parse import urlparse
 
@@ -121,7 +122,58 @@ def landing():
 
 @bp.route("/healthz")
 def healthz():
-    return {"status": "ok"}
+    return {"status": "ok", "db": "turso" if db.REMOTE else "sqlite"}
+
+
+_CRON = {"t": 0}
+
+
+@bp.route("/cron/feeds")
+def cron_feeds():
+    """Daily threat-feed refresh (Vercel Cron). Harmless if called by anyone: at most once per hour."""
+    import time as _t
+    if _t.time() - _CRON["t"] < 3600:
+        return {"status": "skipped"}
+    _CRON["t"] = _t.time()
+    return {k: feeds.refresh(k).get("status") for k in list(feeds.FEEDS)}
+
+
+@bp.route("/settings/import", methods=["POST"])
+def import_backup():
+    """Admin: merge a backup of the local database (instance/hyper.db) into this server's database."""
+    if (g.get("user") or {}).get("role") != "admin":
+        abort(403)
+    data, name = _upload("db")
+    if not data or not data.startswith(b"SQLite format 3"):
+        flash("ارفع ملف قاعدة بيانات SQLite صحيح (hyper.db).", "error")
+        return redirect(url_for("pages.settings"))
+    import sqlite3
+    import tempfile
+    fd, tmp = tempfile.mkstemp(suffix=".db")
+    os.close(fd)
+    with open(tmp, "wb") as f:
+        f.write(data)
+    src = sqlite3.connect(tmp)
+    src.row_factory = sqlite3.Row
+    counts = {}
+    names = {r[0] for r in src.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    for table in ("users", "scans", "incidents", "incident_notes", "emails", "files", "iocs", "feed_runs", "audit"):
+        if table not in names:
+            continue
+        rows = [dict(r) for r in src.execute(f"SELECT * FROM {table}")]
+        n = 0
+        for r in rows:
+            if table == "users" and db.one("SELECT 1 x FROM users WHERE username=?", (r["username"],)):
+                continue
+            cols = list(r)
+            n += 1 if db.execute(f"INSERT OR IGNORE INTO {table}({','.join(cols)}) VALUES({','.join('?' * len(cols))})",
+                                 tuple(r[c] for c in cols)) else 0
+        counts[table] = n
+    src.close()
+    os.remove(tmp)
+    db.audit(_u(), "استيراد نسخة احتياطية", str(counts))
+    flash("تم الاستيراد: " + "، ".join(f"{k} {v}" for k, v in counts.items()), "ok")
+    return redirect(url_for("pages.settings"))
 
 
 @bp.route("/robots.txt")
@@ -375,7 +427,7 @@ def export(fmt):
 # ------------------------------------------------------------------ settings
 @bp.route("/settings")
 def settings():
-    return render_template("settings.html", active="settings", model=url_layer.model_info(),
+    return render_template("settings.html", db_remote=db.REMOTE, active="settings", model=url_layer.model_info(),
                            vt=bool(config.VT_API_KEY), env_file=config.ENV_FILE, bert=config.USE_BERT,
                            auto=config.AUTO_INCIDENT, llm=reports.ollama_available(), api_key=config.api_key(),
                            db_path=config.DB_PATH)
