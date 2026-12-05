@@ -161,14 +161,16 @@ def import_backup():
         if table not in names:
             continue
         rows = [dict(r) for r in src.execute(f"SELECT * FROM {table}")]
-        n = 0
+        before = db.one(f"SELECT COUNT(*) n FROM {table}")["n"]
         for r in rows:
-            if table == "users" and db.one("SELECT 1 x FROM users WHERE username=?", (r["username"],)):
-                continue
+            if table == "users":
+                if db.one("SELECT 1 x FROM users WHERE username=?", (r["username"],)):
+                    continue
+                r.pop("id", None)            # ids of accounts are not linked to anything: never collide with existing ones
             cols = list(r)
-            n += 1 if db.execute(f"INSERT OR IGNORE INTO {table}({','.join(cols)}) VALUES({','.join('?' * len(cols))})",
-                                 tuple(r[c] for c in cols)) else 0
-        counts[table] = n
+            db.execute(f"INSERT OR IGNORE INTO {table}({','.join(cols)}) VALUES({','.join('?' * len(cols))})",
+                       tuple(r[c] for c in cols))
+        counts[table] = db.one(f"SELECT COUNT(*) n FROM {table}")["n"] - before
     src.close()
     os.remove(tmp)
     db.audit(_u(), "استيراد نسخة احتياطية", str(counts))

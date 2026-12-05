@@ -1,1 +1,1 @@
-https://hyperphish.vercel.app
+https://hyperphish-flame.vercel.app
