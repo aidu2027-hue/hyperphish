@@ -10,6 +10,9 @@
   <div class="actions">{% if e.incident_id %}<a class="btn" href="{{ url_for('pages.incident_detail', iid=e.incident_id) }}">{{ icon('alert') }}الحادثة #{{ e.incident_id }}</a>{% endif %}
     <a class="btn ghost" href="{{ url_for('pages.email') }}">{{ icon('mail') }}رسالة أخرى</a></div>
 </div></div>
+{% if r.engine %}<div class="card mt"><h3>{{ icon('layers') }}محرك الطبقات المتعددة <span class="end small muted">الثقة: {{ {'high':'عالية','medium':'متوسطة','low':'منخفضة'}[r.confidence] }}{% if r.engine.corroborated %} · أكثر من مصدر مستقل يؤكد{% endif %}</span></h3>
+<div class="small">{% for l in r.engine.layers %}<span class="badge {{ 'v-Dangerous' if l.state=='bad' else 'v-Suspicious' if l.state=='warn' else 'v-Safe' if l.state=='good' else 'v-Unknown' }}" title="{{ l.note }}">{{ l.layer }}{% if l.points %} +{{ l.points }}{% endif %}</span> {% endfor %}</div>
+<p class="small muted mt-s">«أدلة غير كافية» تظهر عندما لا تستطيع أي طبقة تأكيد سلامة الرسالة (مثل غياب نتيجة مصادقة ناجحة)؛ لا تُعامَل الرسالة كآمنة افتراضيًا.</p></div>{% endif %}
 <div class="grid g3 mt">
 {% for name, res, note in [('SPF', A.spf.result, A.spf.reason), ('DKIM', (A.dkim[0].result if A.dkim else 'none'), (A.dkim[0].note if A.dkim else '')), ('DMARC', A.dmarc.result, ('السياسة: ' ~ (A.dmarc.policy or '—')))] %}
 <div class="card lift"><h3>{{ icon('lock') }}{{ name }}<span class="end badge {{ 'v-Safe' if res=='pass' else 'v-Dangerous' if res in ('fail','permerror') else 'v-Suspicious' if res=='softfail' else 'v-Unknown' }}">{{ res|ar }} · {{ res }}</span></h3>

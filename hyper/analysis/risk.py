@@ -103,6 +103,20 @@ def combine(url_layer, content, infra, vt, intel, lookalike=None, fusion=None, v
         bool(intel and intel.get("hits")),
     ])
 
+    # corroboration: independent groups (URL model / threat intel / page / infrastructure / VirusTotal / look-alike / visual)
+    # that each raise real suspicion are stronger together than their sum alone
+    grp = {"url": 0, "intel": 60 if (intel and intel.get("hits")) else 0, "page": min(cs, 60) if (content or {}).get("status") == "ok" else 0,
+           "infra": 15 if "new_domain" in infra_ev else 5 if "young_domain" in infra_ev else 0,
+           "vt": 25 if (vt and vt.get("status") == "ok" and vt["malicious"] >= 1) else 0,
+           "lookalike": 20 if lk else 0, "visual": 30 if vis_ev else 0}
+    if fusion:
+        grp["url"] = 45 if fusion["decision"] == "phishing" else 15 if fusion["decision"] == "unknown" else 0
+    elif url_layer.get("status") == "ok":
+        grp["url"] = 40 if url_layer.get("decision") == "phishing" else 15 if url_layer.get("decision") == "unknown" else 0
+    agreeing = [g for g, v in grp.items() if v >= 25]
+    if len(agreeing) >= 3:
+        score += 10
+        why.append(("تعدد الطبقات", "عدة مصادر مستقلة تتفق على الخطر: " + "، ".join(agreeing), "bad"))
     if trusted and not (url_ev & HARD_URL_EVIDENCE) and not hard_page and not vt_bad and not (intel or {}).get("hits"):
         verdict = "Safe"
     elif score >= 70:

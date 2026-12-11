@@ -35,10 +35,12 @@ def _bootstrap_admin():
 
 
 def _cleanup_guests():
-    old = db.query("SELECT id FROM users WHERE username LIKE 'guest-%' AND created_at < datetime('now', ?)",
-                   (f"-{GUEST_TTL_H} hours",))
+    # only temporary demo accounts: role 'demo' AND the exact generated name guest-xxxxxx; a real account is never matched
+    old = [u for u in db.query("SELECT id,username FROM users WHERE role='demo' AND username LIKE 'guest-%' "
+                               "AND created_at < datetime('now', ?)", (f"-{GUEST_TTL_H} hours",))
+           if re.fullmatch(r"guest-[0-9a-f]{6}", u["username"])]
     for u in old:
-        db.execute("DELETE FROM users WHERE id=?", (u["id"],))
+        db.execute("DELETE FROM users WHERE id=? AND role='demo'", (u["id"],))
         db.drop_tenant(f"d{u['id']}_")
         try:
             os.remove(os.path.join(config.DEMO_DIR, f"u{u['id']}.db"))
@@ -149,8 +151,12 @@ def login():
             flash("محاولات كثيرة خاطئة. حاول بعد 5 دقائق.", "error")
             return render_template("auth.html", mode="login"), 429
         ident = (request.form.get("username") or "").strip()
-        u = db.one("SELECT * FROM users WHERE (username=? OR email=?) AND active=1", (ident, ident.lower()))
-        if u and check_password_hash(u["pw_hash"], request.form.get("password") or ""):
+        u = db.one("SELECT * FROM users WHERE lower(username)=lower(?) OR lower(email)=lower(?) ORDER BY active DESC LIMIT 1",
+                   (ident, ident))
+        reason = "no_such_account" if not u else "disabled_account" if not u["active"] else None
+        if u and not reason and not check_password_hash(u["pw_hash"], request.form.get("password") or ""):
+            reason = "wrong_password"
+        if u and not reason:
             session.clear()
             session["uid"] = u["id"]
             session.permanent = True
@@ -159,7 +165,7 @@ def login():
             nxt = request.args.get("next") or ""
             return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") and nxt != "/?" else url_for("pages.overview"))
         _FAILS[ip] = fails + [time.time()]
-        db.audit((request.form.get("username") or "")[:40], "محاولة دخول فاشلة", ip)
+        db.audit(ident[:60], "محاولة دخول فاشلة", f"{reason} · {ip}")
         flash("البريد الإلكتروني (أو اسم المستخدم) أو كلمة المرور غير صحيحة.", "error")
     return render_template("auth.html", mode="login", guests=config.GUESTS)
 
@@ -185,6 +191,7 @@ def users():
                 db.execute("INSERT INTO users(username,full_name,pw_hash,role,created_at) VALUES(?,?,?,?,?)",
                            (u, request.form.get("full_name") or u, generate_password_hash(p), role, db.now()))
                 db.audit(g.user["username"], "إضافة مستخدم", f"{u} ({role})")
+                db.backup_user(db.one("SELECT id FROM users WHERE username=?", (u,))["id"])
                 flash(f"تمت إضافة المستخدم {u}.", "ok")
         elif act == "reset_link":
             uid = request.form.get("uid", type=int)
@@ -203,12 +210,15 @@ def users():
             elif act == "role" and request.form.get("role") in db.ROLES:
                 db.execute("UPDATE users SET role=? WHERE id=?", (request.form["role"], uid))
                 db.audit(g.user["username"], "تغيير صلاحية", f"{target['username']} → {request.form['role']}")
+                db.backup_user(uid)
             elif act == "toggle":
                 db.execute("UPDATE users SET active=1-active WHERE id=?", (uid,))
                 db.audit(g.user["username"], "تفعيل/تعطيل مستخدم", target["username"])
+                db.backup_user(uid)
             elif act == "reset" and len(request.form.get("password") or "") >= 8:
                 db.execute("UPDATE users SET pw_hash=? WHERE id=?", (generate_password_hash(request.form["password"]), uid))
                 db.audit(g.user["username"], "تغيير كلمة مرور", target["username"])
+                db.backup_user(uid)
                 flash("تم تغيير كلمة المرور.", "ok")
         return redirect(url_for("auth.users"))
     rows = db.query("SELECT id,username,email,full_name,role,active,created_at,last_login FROM users "
@@ -217,6 +227,36 @@ def users():
     pending = db.query("SELECT r.created_at, u.id uid, u.email FROM password_resets r JOIN users u ON u.id=r.user_id "
                        "WHERE r.used=0 AND r.created_at >= datetime('now','-1 day') ORDER BY r.id DESC LIMIT 20")
     return render_template("users.html", active="users", rows=rows, log=log, roles=db.ROLES, pending=pending)
+
+
+@bp.route("/users/diagnose")
+@require("admin")
+def users_diagnose():
+    """Read-only evidence about accounts: counts, id gaps (= deleted rows), sign-ups in the audit log that have no
+    account, accounts only present in the insert-only backup table, failed-login reasons. Changes nothing."""
+    rows = db.query("SELECT id,username,email,role,active,created_at,last_login,substr(pw_hash,1,7) h FROM users ORDER BY id")
+    ids = [r["id"] for r in rows]
+    seq = (db.one("SELECT seq FROM sqlite_sequence WHERE name='users'") or {}).get("seq")
+    gaps = [i for i in range(1, (max(ids) if ids else 0) + 1) if i not in set(ids)]
+    present = {(r["email"] or r["username"] or "").lower() for r in rows}
+    signups = db.query("SELECT user,MIN(created_at) first_at,COUNT(*) n FROM audit WHERE action='إنشاء حساب جديد' GROUP BY user")
+    missing = [s for s in signups if (s["user"] or "").lower() not in present]
+    try:
+        bk = db.query("SELECT user_id,username,email,role,active,created_at FROM users_backup")
+        only_bk = [b for b in bk if b["user_id"] not in set(ids)]
+    except Exception:
+        bk, only_bk = None, None
+    fails = db.query("SELECT target, COUNT(*) n FROM audit WHERE action='محاولة دخول فاشلة' AND created_at >= datetime('now','-14 day') "
+                     "GROUP BY target ORDER BY n DESC LIMIT 40")
+    by = {}
+    for r in rows:
+        k = f"{r['role']}/{'active' if r['active'] else 'disabled'}"
+        by[k] = by.get(k, 0) + 1
+    return {"accounts": len(rows), "by_role_state": by, "max_id": max(ids) if ids else 0, "autoincrement_seq": seq,
+            "id_gaps_deleted_rows": gaps, "hash_formats": sorted({r["h"] for r in rows}),
+            "signups_in_audit": len(signups), "signups_without_account": missing,
+            "backup_rows": None if bk is None else len(bk), "in_backup_but_not_in_users": only_bk,
+            "failed_logins_14d": fails, "emails_missing_@": [r["username"] for r in rows if "@" not in (r["email"] or r["username"] or "")][:20]}
 
 
 # ------------------------------------------------------------------ self sign-up, password reset
@@ -272,6 +312,7 @@ def signup():
         uid = db.execute("INSERT INTO users(username,email,full_name,pw_hash,role,created_at) VALUES(?,?,?,?,?,?)",
                          (email, email, form["full_name"], generate_password_hash(pw), "user", db.now()))
         db.audit(email, "إنشاء حساب جديد", _client_ip())
+        db.backup_user(uid)
         session.clear()
         session["uid"] = uid
         session.permanent = True
@@ -350,6 +391,7 @@ def reset(token):
         db.execute("UPDATE users SET pw_hash=? WHERE id=?", (generate_password_hash(pw), row["user_id"]))
         db.execute("UPDATE password_resets SET used=1 WHERE user_id=?", (row["user_id"],))
         db.audit(str(row["user_id"]), "تغيير كلمة المرور عبر رابط الاستعادة")
+        db.backup_user(row["user_id"])
         flash("تم تغيير كلمة المرور. سجّل الدخول الآن.", "ok")
         return redirect(url_for("auth.login"))
     return render_template("auth.html", mode="reset", token=token)

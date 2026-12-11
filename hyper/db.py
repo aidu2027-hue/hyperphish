@@ -67,6 +67,10 @@ CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE NOT NULL, full_name TEXT, pw_hash TEXT NOT NULL,
     role TEXT NOT NULL, active INTEGER DEFAULT 1, created_at TEXT NOT NULL, last_login TEXT
 );
+CREATE TABLE IF NOT EXISTS users_backup (
+    user_id INTEGER PRIMARY KEY, username TEXT, email TEXT, full_name TEXT, pw_hash TEXT, role TEXT, active INTEGER,
+    created_at TEXT, saved_at TEXT
+);
 CREATE TABLE IF NOT EXISTS audit (
     id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL, user TEXT, action TEXT, target TEXT
 );
@@ -86,7 +90,7 @@ def now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
-MAIN_ONLY = re.compile(r"\b(users|audit|iocs|feed_runs|kv|password_resets)\b", re.I)
+MAIN_ONLY = re.compile(r"\b(users|users_backup|audit|iocs|feed_runs|kv|password_resets)\b", re.I)
 TENANT = re.compile(r"\b(scans|incidents|incident_notes|emails|files)\b")
 _READY = set()
 REMOTE = remote_db.enabled()
@@ -178,16 +182,28 @@ def _migrate(con):
     con.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_users_email ON users(email)")
 
 
+_BACKFILL = ("INSERT OR IGNORE INTO users_backup(user_id,username,email,full_name,pw_hash,role,active,created_at,saved_at) "
+             "SELECT id,username,email,full_name,pw_hash,role,active,created_at,? FROM users")
+
+
 def init():
     if REMOTE:
         _READY.discard("remote:")
         with connect("users") as con:
             _migrate(con)
+            try:
+                con.execute(_BACKFILL, (now(),))   # insert-only: accounts that exist now are copied once
+            except Exception:
+                pass                               # the safety copy must never stop the site from starting
         return
     _READY.discard(config.DB_PATH)
     with _LOCK, connect() as con:
         con.executescript(SCHEMA)
         _migrate(con)
+        try:
+            con.execute(_BACKFILL, (now(),))
+        except sqlite3.Error:
+            pass
         con.commit()
 
 
@@ -292,6 +308,15 @@ def upsert_iocs(rows, source):
 
 ROLES = ("admin", "analyst", "viewer", "user", "demo")
 ISOLATED_ROLES = ("user", "demo")   # self-registered and guest accounts work in their own data space
+
+
+def backup_user(uid):
+    """Insert-only safety copy of an account (kept even if the row in `users` is ever lost). Never raises."""
+    try:
+        execute("INSERT OR REPLACE INTO users_backup(user_id,username,email,full_name,pw_hash,role,active,created_at,saved_at) "
+                "SELECT id,username,email,full_name,pw_hash,role,active,created_at,? FROM users WHERE id=?", (now(), uid))
+    except Exception:
+        pass
 
 
 def audit(user, action, target=""):

@@ -1,0 +1,183 @@
+{
+ "model_version": "url-v3.0",
+ "model": "stacking(char 3-5gram tfidf+logreg, lexical HGB with reputation features) + isotonic",
+ "trained_utc": "2026-12-11 21:00",
+ "lexical_features": [
+  "url_len",
+  "host_len",
+  "path_len",
+  "query_len",
+  "n_subdomains",
+  "host_dots",
+  "host_hyphens",
+  "host_digits",
+  "host_digit_ratio",
+  "host_entropy",
+  "reg_label_len",
+  "suffix_len",
+  "suffix_common",
+  "is_ip",
+  "has_port",
+  "has_punycode",
+  "is_hosting_platform",
+  "path_depth",
+  "path_digits",
+  "path_digit_ratio",
+  "path_has_file_ext",
+  "path_double_slash",
+  "n_query_params",
+  "n_special",
+  "has_at",
+  "pct_encoded",
+  "host_kw_hits",
+  "path_kw_hits",
+  "brand_not_owner",
+  "n_tokens",
+  "longest_token",
+  "rep_log_rank",
+  "is_multi_tenant"
+ ],
+ "portable": true,
+ "data": {
+  "train": 126584,
+  "test": 42139,
+  "train_by_source": {
+   "legit_tranco_auth": 45557,
+   "phish_phiusiil": 23672,
+   "legit_sitemap": 12574,
+   "legit_phiusiil_home": 11378,
+   "legit_github_homepage": 8020,
+   "phish_pdb": 7130,
+   "phish_pdb_hosted": 6569,
+   "legit_hosted": 4650,
+   "legit_tranco_real": 3965,
+   "legit_small_auth": 3037,
+   "legit_commoncrawl": 32
+  },
+  "test_by_source": {
+   "legit_tranco_auth": 11277,
+   "phish_phiusiil": 5779,
+   "legit_github_homepage": 4988,
+   "phish_pdb": 4834,
+   "phish_pdb_hosted": 4783,
+   "legit_sitemap": 3098,
+   "legit_hosted": 2964,
+   "legit_phiusiil_home": 2823,
+   "legit_tranco_real": 791,
+   "legit_small_auth": 781,
+   "legit_commoncrawl": 21
+  },
+  "multi_tenant_learnt": 339
+ },
+ "decision": {
+  "phishing_if_p_at_least": 0.8217,
+  "legit_if_p_below": 0.2449,
+  "else": "unknown",
+  "target_fpr": 0.02,
+  "target_miss": 0.05
+ },
+ "comparison": {
+  "all test rows": {
+   "n": 42139,
+   "accuracy": 0.9087,
+   "precision": 0.9704,
+   "recall": 0.7737,
+   "f1": 0.861,
+   "fpr": 0.0136,
+   "fnr": 0.2263,
+   "roc_auc": 0.9793,
+   "pr_auc": 0.9664
+  },
+  "legit_commoncrawl": {
+   "n": 21,
+   "flagged_phishing": 0.0952,
+   "decided_legit": 0.619,
+   "label": 0
+  },
+  "legit_github_homepage": {
+   "n": 4988,
+   "flagged_phishing": 0.0168,
+   "decided_legit": 0.6764,
+   "label": 0
+  },
+  "legit_hosted": {
+   "n": 2964,
+   "flagged_phishing": 0.0439,
+   "decided_legit": 0.8074,
+   "label": 0
+  },
+  "legit_phiusiil_home": {
+   "n": 2823,
+   "flagged_phishing": 0.0287,
+   "decided_legit": 0.4977,
+   "label": 0
+  },
+  "legit_sitemap": {
+   "n": 3098,
+   "flagged_phishing": 0.0207,
+   "decided_legit": 0.9009,
+   "label": 0
+  },
+  "legit_small_auth": {
+   "n": 781,
+   "flagged_phishing": 0.0,
+   "decided_legit": 0.9962,
+   "label": 0
+  },
+  "legit_tranco_auth": {
+   "n": 11277,
+   "flagged_phishing": 0.0,
+   "decided_legit": 0.9993,
+   "label": 0
+  },
+  "legit_tranco_real": {
+   "n": 791,
+   "flagged_phishing": 0.0025,
+   "decided_legit": 0.9431,
+   "label": 0
+  },
+  "phish_pdb": {
+   "n": 4834,
+   "flagged_phishing": 0.7958,
+   "decided_legit": 0.0294,
+   "label": 1
+  },
+  "phish_pdb_hosted": {
+   "n": 4783,
+   "flagged_phishing": 0.8846,
+   "decided_legit": 0.024,
+   "label": 1
+  },
+  "phish_phiusiil": {
+   "n": 5779,
+   "flagged_phishing": 0.6634,
+   "decided_legit": 0.0626,
+   "label": 1
+  },
+  "held-out real legit URLs (201)": {
+   "phishing": 9,
+   "unknown": 13,
+   "legit": 179
+  },
+  "held-out phishing URLs (64)": {
+   "phishing": 55,
+   "unknown": 8,
+   "legit": 1
+  }
+ },
+ "reputation": {
+  "enabled": false,
+  "note": "reputation is now a model feature (rep_log_rank)"
+ },
+ "test_metrics": {
+  "n": 42139,
+  "accuracy": 0.9087,
+  "precision": 0.9704,
+  "recall": 0.7737,
+  "f1": 0.861,
+  "fpr": 0.0136,
+  "fnr": 0.2263,
+  "roc_auc": 0.9793,
+  "pr_auc": 0.9664
+ }
+}

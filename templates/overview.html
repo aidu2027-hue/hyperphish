@@ -72,7 +72,7 @@
 const daily={{ o.daily|tojson }}, byv={{ o.by_verdict|tojson }};
 const _v=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const C={Dangerous:_v('--bad'),Suspicious:_v('--warn'),Safe:_v('--good'),Unknown:_v('--unk')};
-const AR={Dangerous:'خطير',Suspicious:'مشبوه',Safe:'آمن',Unknown:'غير محسوم'};
+const AR={Dangerous:'خطير',Suspicious:'مشبوه',Safe:'آمن',Unknown:'أدلة غير كافية'};
 let charts=[];
 function draw(){
   charts.forEach(c=>c.destroy());charts=[];

@@ -12,7 +12,14 @@
   <input name="q" value="{{ qa.q if qa else '' }}" placeholder="مثال: ليه الموقع ده خطير؟ / عمر الدومين؟ / أعمل إيه؟" style="flex:1"><button class="btn">اسأل</button></form>
   <div class="row mt-s small">{% for x in ['لماذا هذا الحكم؟','ما هدف الهجوم؟','ما معلومات الدومين والاستضافة؟','ما الإجراءات المقترحة؟','ما نتيجة VirusTotal؟'] %}<a class="chip" href="?scan={{ s.id }}&q={{ x|urlencode }}">{{ x }}</a>{% endfor %}</div>
   {% if qa %}<pre class="report mt">{{ qa.text }}</pre><p class="small muted mt-s">المحرك: {{ qa.engine }}</p>{% endif %}
-{% else %}
+{% endif %}
+  <hr><h3>{{ icon('search') }}اسأل قاعدة المعرفة (RAG) <span class="end small muted">إجابات من مقاطع مسترجعة فقط، مع المصدر</span></h3>
+  <form class="row" method="get">{% if s %}<input type="hidden" name="scan" value="{{ s.id }}">{% endif %}
+  <input name="kb" value="{{ kb.q if kb else '' }}" placeholder="مثال: ما معنى «أدلة غير كافية»؟ / كيف يعمل DMARC؟ / ماذا أفعل بعد الضغط على رابط تصيد؟" style="flex:1"><button class="btn">اسأل</button></form>
+  {% if kb %}<pre class="report mt">{{ kb.text }}</pre>
+  {% if kb.sources %}<p class="small muted mt-s">المصادر: {% for x in kb.sources %}<span class="chip">{{ x.title }}</span> {% endfor %}</p>{% endif %}
+  <p class="small muted">{{ kb.engine }}</p>{% endif %}
+{% if not report %}
   <h3>{{ icon('spark') }}اختر فحصًا للتحقيق فيه {{ status('proto') }}</h3>
   <p class="small muted">يشرح المساعد الحكم، ويلخّص الأدلة، ويحدد الهدف المرجّح، ويقترح إجراءات دفاعية، ويجيب عن أسئلة المحلل.
   يعتمد فقط على الأدلة المخزنة ولا يخترع نتائج. إذا كان نموذج لغوي محلي يعمل (Ollama — مجاني وبدون إنترنت) يكتب السرد، وإلا يستخدم قالبًا تحليليًا ثابتًا.</p>

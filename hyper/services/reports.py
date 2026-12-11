@@ -123,7 +123,7 @@ def _reasoning(f):
     return out
 
 
-VERDICT_AR = {"Dangerous": "خطير", "Suspicious": "مشبوه", "Safe": "آمن", "Unknown": "غير محسوم"}
+VERDICT_AR = {"Dangerous": "خطير", "Suspicious": "مشبوه", "Safe": "آمن", "Unknown": "أدلة غير كافية"}
 
 
 def _template(f):

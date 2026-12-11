@@ -435,7 +435,7 @@ def analyze(raw, finder, scan_links=None, max_links=5):
         att_out.append({"filename": r["filename"], "size": r["size"], "type": r["type_ar"], "sha256": r["sha256"],
                         "verdict": r["verdict"], "score": r["score"],
                         "evidence": [e["description"] for e in r["evidence"]][:6]})
-        if r["verdict"] != "Safe":
+        if r["verdict"] in ("Dangerous", "Suspicious"):
             add("bad_attachment", "high" if r["verdict"] == "Dangerous" else "medium",
                 f"المرفق «{r['filename']}»: " + (r["evidence"][0]["description"] if r["evidence"] else r["verdict"]),
                 35 if r["verdict"] == "Dangerous" else 15, "file")
@@ -456,8 +456,27 @@ def analyze(raw, finder, scan_links=None, max_links=5):
                 f"{len(bad)} رابط داخل الرسالة صنّفه محرك الروابط كخطر (أعلى درجة {worst}).",
                 45 if any(l["verdict"] == "Dangerous" for l in bad) else 20, "url")
 
-    score = min(100, sum(e["points"] for e in ev))
-    verdict = "Dangerous" if score >= 60 else "Suspicious" if score >= 30 else "Safe"
+    # ---- unified multi-layer decision (hyper/analysis/engine.py)
+    from . import engine
+    GROUP = {"dmarc_fail": "auth", "no_dmarc": "auth", "spf_fail": "auth", "dkim_fail": "auth",
+             "phishing_language": "text", "text_model": "text", "bad_attachment": "file", "malicious_link": "link",
+             "link_text_mismatch": "link", "url_shortener": "link", "html_form_in_mail": "link"}
+    ops = [{"layer": e["type"], "group": GROUP.get(e["type"], "sender"), "state": "bad" if e["points"] >= 10 else "warn",
+            "points": e["points"], "note": e["description"]} for e in ev]
+    if (dm or {}).get("result") == "pass" or ((spf or {}).get("result") == "pass" and any(d.get("result") == "pass" for d in dk)):
+        ops.append({"layer": "authentication", "group": "auth", "state": "good", "note": "DMARC/SPF+DKIM passed"})
+    else:
+        ops.append({"layer": "authentication", "group": "auth", "state": "none", "note": "no passing authentication result"})
+    if link_results:
+        clean = not [l for l in link_results if l["verdict"] in ("Dangerous", "Suspicious")]
+        ops.append({"layer": "links", "group": "link", "state": "good" if clean else "none", "note": f"{len(link_results)} link(s) scanned"})
+    if att_out:
+        ops.append({"layer": "attachments", "group": "file", "state": "good" if all(a["verdict"] == "Safe" for a in att_out) else "none",
+                    "note": f"{len(att_out)} attachment(s) analysed"})
+    if tm and tm["p"] < 0.5:
+        ops.append({"layer": "text_model", "group": "text", "state": "good", "note": f"text model p={tm['p']:.2f}"})
+    fused = engine.fuse(ops, danger_at=60, suspicious_at=30)
+    score, verdict = fused["score"], fused["verdict"]
     return {
         "headers": {k: v[:500] for k, v in h.items()}, "display_name": disp, "from_addr": from_addr,
         "from_domain": from_dom, "reply_to_domain": reply_dom, "return_path_domain": rp_dom,
@@ -466,6 +485,6 @@ def analyze(raw, finder, scan_links=None, max_links=5):
         "text_model": ({"p": round(tm["p"], 4), "terms": tm["terms"]} if tm else None), "links": links, "link_results": link_results, "link_mismatch": mism, "attachments": att_out,
         "body_preview": re.sub(r"\s+", " ", plain)[:1200],
         "evidence": [{k: v for k, v in e.items() if k != "points"} for e in ev],
-        "score": score, "verdict": verdict,
+        "score": score, "verdict": verdict, "confidence": fused["confidence"], "engine": fused,
         "method": "تحليل ترويسات + SPF/DKIM/DMARC + قواعد لغوية + نموذج نص مدرَّب + محرك الروابط + تحليل المرفقات الساكن",
     }

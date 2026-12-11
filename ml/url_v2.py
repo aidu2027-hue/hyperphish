@@ -97,6 +97,8 @@ def predict(feats, text):
     pc, pl = p_char(text), float(p_lex(x)[0])
     s = m["stack"]
     z = s["intercept"] + s["coef"][0] * pc + s["coef"][1] * pl
+    if len(s["coef"]) > 2:          # v3: reputation features go straight into the stacker
+        z += s["coef"][2] * feats["rep_log_rank"] + s["coef"][3] * feats["is_multi_tenant"]
     raw = 1 / (1 + math.exp(-z))
     cal = m["calibration"]
     prob = float(np.interp(raw, cal["x"], cal["y"]))

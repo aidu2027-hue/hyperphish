@@ -29,7 +29,7 @@ def email(raw, user="", scan_links=True, with_vt=False):
                     f"فُتح تلقائيًا من تحليل البريد #{eid} (الدرجة {r['score']}).")
     if iid:
         db.execute("UPDATE emails SET incident_id=? WHERE id=?", (iid, eid))
-    if r["verdict"] != "Safe" and r["from_domain"]:
+    if r["verdict"] in ("Dangerous", "Suspicious") and r["from_domain"]:
         db.upsert_iocs([("email-domain", r["from_domain"], "")], "hyper-email")
     return eid
 
@@ -43,6 +43,6 @@ def file(data, filename, user="", source="upload"):
                     f"فُتح تلقائيًا من تحليل الملف #{fid} (الدرجة {r['score']}).")
     if iid:
         db.execute("UPDATE files SET incident_id=? WHERE id=?", (iid, fid))
-    if r["verdict"] != "Safe":
+    if r["verdict"] in ("Dangerous", "Suspicious"):
         db.upsert_iocs([("sha256", r["sha256"], "")], "hyper-file")
     return fid

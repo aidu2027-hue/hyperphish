@@ -33,7 +33,7 @@ NAV = [  # (group, endpoint, label, icon, badge_key)
     ("النظام", "users", "المستخدمون والصلاحيات", "users", None),
     ("النظام", "settings", "الإعدادات", "gear", None),
 ]
-AR = {"Dangerous": "خطير", "Suspicious": "مشبوه", "Safe": "آمن", "Unknown": "غير محسوم",
+AR = {"Dangerous": "خطير", "Suspicious": "مشبوه", "Safe": "آمن", "Unknown": "أدلة غير كافية",
       "Critical": "حرجة", "High": "عالية", "Medium": "متوسطة", "Low": "منخفضة",
       "New": "جديدة", "Investigating": "قيد التحقيق", "Contained": "تم الاحتواء", "Resolved": "تم الحل",
       "False Positive": "إنذار كاذب", "phishing": "تصيد", "legit": "سليم", "unknown": "غير متأكد",
@@ -396,7 +396,11 @@ def analyst():
     qa = None
     if sid and request.args.get("q"):
         qa = {"q": request.args["q"], **reports.answer(s, request.args["q"])}
-    return render_template("analyst.html", active="analyst", report=report, s=s, risky=risky, qa=qa,
+    kb = None
+    if request.args.get("kb"):
+        from ..services import rag
+        kb = {"q": request.args["kb"][:500], **rag.ask(request.args["kb"], s)}
+    return render_template("analyst.html", active="analyst", report=report, s=s, risky=risky, qa=qa, kb=kb,
                            llm=reports.ollama_available())
 
 

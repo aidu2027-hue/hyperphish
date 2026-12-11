@@ -10,7 +10,7 @@ pre{white-space:pre-wrap;font:inherit;background:#f4f7fc;padding:14px;border-rad
 @media print{.np{display:none}body{margin:0}}</style></head><body>
 <button class="np" onclick="print()" style="float:left;padding:8px 16px;border-radius:10px;border:0;background:#2b5fd9;color:#fff;font:inherit;cursor:pointer">حفظ كـ PDF</button>
 <div class="head"><div><h1>Hyper Phishing Detection — تقرير الفحص #{{ s.id }}</h1><div>{{ s.created_at }} UTC · تقرير مُولَّد تلقائيًا من الأدلة المخزنة</div></div></div>
-{% set V = {'Dangerous':'خطير','Suspicious':'مشبوه','Safe':'آمن','Unknown':'غير محسوم'} %}
+{% set V = {'Dangerous':'خطير','Suspicious':'مشبوه','Safe':'آمن','Unknown':'أدلة غير كافية'} %}
 <h2>الحكم</h2>
 <table><tr><th>الرابط</th><td class="ltr">{{ s.url|replace('http','hxxp')|replace('.','[.]') if s.verdict in ('Dangerous','Suspicious') else s.url }}</td></tr>
 <tr><th>الحكم / الدرجة</th><td><span class="v">{{ V.get(s.verdict, s.verdict) }}</span> &nbsp; {{ s.score }} / 100</td></tr>

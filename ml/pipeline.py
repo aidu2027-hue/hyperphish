@@ -840,6 +840,8 @@ def lexical_features(url, find_domain):
         "brand_not_owner": int(any(b in rest for b in BRANDS) and not any(b in reg_label for b in BRANDS)),
         "n_tokens": len(tokens),
         "longest_token": max((len(t) for t in tokens), default=0),
+        "rep_log_rank": reputation_features(host, reg)[0],
+        "is_multi_tenant": reputation_features(host, reg)[1],
         # artifact features (used only in the ablation)
         "is_https": int(full.lower().startswith("https://")),
         "starts_www": int(host.startswith("www.")),
@@ -1298,6 +1300,8 @@ FEATURE_VERSION = "f1"
 _URL_MODEL = {}
 
 FEATURE_NAMES = {
+    "rep_log_rank": "domain popularity (log10 Tranco rank; 6 = unknown)",
+    "is_multi_tenant": "platform where anyone can publish pages",
     "url_len": "URL length", "host_len": "host name length", "path_len": "path length",
     "query_len": "query length", "n_subdomains": "number of subdomains",
     "host_dots": "dots in host", "host_hyphens": "hyphens in host", "host_digits": "digits in host",
@@ -1319,11 +1323,15 @@ FEATURE_NAMES = {
 def _load_url_model():
     if _URL_MODEL:
         return _URL_MODEL
-    v2_dir = os.path.join(ML_DIR, "models", "url", "v2")
-    if os.path.exists(os.path.join(v2_dir, "model_portable.json")):      # v2: portable, no pickle
+    v3_dir = os.path.join(ML_DIR, "models", "url", "v3")
+    v2_dir = v3_dir if os.path.exists(os.path.join(v3_dir, "model_portable.json")) else os.path.join(ML_DIR, "models", "url", "v2")
+    if os.path.exists(os.path.join(v2_dir, "model_portable.json")):      # v2/v3: portable, no pickle
         if ML_DIR not in sys.path:
             sys.path.insert(0, ML_DIR)
         import url_v2
+        url_v2.DIR = v2_dir
+        url_v2._M.clear()
+        load_reputation(v2_dir)                                           # v3 only: rank list + multi-tenant hosts
         url_v2.load()
         with open(os.path.join(v2_dir, "metadata.json"), encoding="utf-8") as f:
             meta = json.load(f)
@@ -1463,7 +1471,18 @@ def predict_url(url):
             raw = float(m["model"].predict_proba(X)[0, 1])
             prob = float(m["calibrator"].predict([raw])[0]) if m["calibrator"] is not None else raw
             dec = m["meta"].get("decision")
-        if dec:
+        capped = False
+        if m.get("v2") and feats.get("is_multi_tenant") and _RANKS.get(reg_of_host(facts["host"], m["find_domain"])) \
+                and not feats.get("brand_not_owner") and not feats.get("host_kw_hits") and not feats.get("path_kw_hits") and dec \
+                and prob >= dec["phishing_if_p_at_least"]:
+            # a page on a platform where anyone can publish (Google Docs/Forms, SharePoint, Dropbox...): the URL alone cannot
+            # tell the owner's page from a stranger's, so it must not be called phishing without brand/keyword evidence
+            capped = True
+        if capped:
+            decision = "unknown"
+            out["warnings"].append("Multi-tenant platform (anyone can publish here): the URL alone is not enough; "
+                                   "page content and other layers decide.")
+        elif dec:
             decision = ("phishing" if prob >= dec["phishing_if_p_at_least"]
                         else "legit" if prob < dec["legit_if_p_below"] else "unknown")
         else:
@@ -1484,6 +1503,18 @@ def predict_url(url):
             if decision != "legit":
                 out["warnings"].append(f"The model said '{decision}', but domain reputation overrides it.")
             out["decision"] = "legit"
+        elif m.get("v2") and _RANKS and decision != "phishing":
+            # v3: reputation is a model feature; the explicit "trusted domain" evidence is kept only for the very top of
+            # the list, never for multi-tenant hosts, never with hard evidence, never when the model says phishing
+            rk = _RANKS.get(reg)
+            if rk and rk <= 3000 and not _is_user_content(facts["host"], reg) and not (
+                    feats.get("is_ip") or feats.get("has_at") or feats.get("has_punycode")):
+                out["evidence"].append({"type": "domain_reputation", "observed_in": "threat_intel",
+                                        "description": f"The registered domain ({reg}) is ranked #{rk:,} in the Tranco "
+                                                       "popularity list and is not a site where anyone can publish pages."})
+                if decision != "legit":
+                    out["warnings"].append(f"The model said '{decision}', but the domain is a top-3,000 site.")
+                out["decision"] = decision = "legit"
         if decision == "unknown":
             out["warnings"].append("The URL alone is not enough to decide; other layers (page content, "
                                    "VirusTotal) should decide.")
@@ -1848,8 +1879,50 @@ REPUTATION_CANDIDATES = [1000, 5000, 10000, 50000]
 REPUTATION_MAX_LEAK = 0.005    # at most 0.5% of phishing (train) may be let through by the rule
 
 
+_UGC_EXTRA = set()      # multi-tenant hosts learnt from the training phishing (ml/models/url/v3/ugc_hosts.txt)
+_RANKS = {}             # registered domain -> Tranco rank (ml/models/url/v3/tranco_rank.txt, top 100k)
+
+
+def set_reputation(ranks=None, ugc_extra=None):
+    _RANKS.clear()
+    _RANKS.update(ranks or {})
+    _UGC_EXTRA.clear()
+    _UGC_EXTRA.update(ugc_extra or ())
+
+
+def load_reputation(model_dir):
+    """Load the v3 reputation tables if present (rank list + multi-tenant hosts). Safe to call many times."""
+    rp, up = os.path.join(model_dir, "tranco_rank.txt"), os.path.join(model_dir, "ugc_hosts.txt")
+    if not os.path.exists(rp):
+        return False
+    ranks = {}
+    with open(rp, encoding="utf-8") as f:
+        for i, line in enumerate(f, 1):
+            d = line.strip()
+            if d:
+                ranks.setdefault(d, i)
+    ugc = set()
+    if os.path.exists(up):
+        ugc = {l.strip() for l in open(up, encoding="utf-8") if l.strip()}
+    set_reputation(ranks, ugc)
+    return True
+
+
 def _is_user_content(host, reg):
-    return any(host == h or host.endswith("." + h) or reg == h for h in USER_CONTENT_HOSTS)
+    if any(host == h or host.endswith("." + h) or reg == h for h in USER_CONTENT_HOSTS):
+        return True
+    return bool(_UGC_EXTRA) and any(host == h or host.endswith("." + h) for h in _UGC_EXTRA)
+
+
+def reputation_features(host, reg):
+    """(log10 Tranco rank, 6.0 when unknown / multi-tenant) and the multi-tenant flag. Needs no internet."""
+    ugc = _is_user_content(host, reg)
+    r = _RANKS.get(reg)
+    return (math.log10(r) if r and not ugc else 6.0), int(ugc)
+
+
+def reg_of_host(host, find_domain):
+    return find_domain(host)[0]
 
 
 def _is_trusted(host, reg, feats, trusted):

@@ -84,8 +84,12 @@ def detect_type(b, name=""):
         return "elf"
     if b[:5] == b"{\\rtf":
         return "rtf"
-    if b[:4] in (b"Rar!",) or b[:6] == b"7z\xbc\xaf\x27\x1c":
+    if b[:4] in (b"Rar!",) or b[:6] == b"7z\xbc\xaf\x27\x1c" or b[:4] == b"MSCF" or b[0x8001:0x8006] == b"CD001":
         return "archive"
+    if b[:16] == b"\xe4\x52\x5c\x7b\x8c\xd8\xa7\x4d\xae\xb1\x53\x78\xd1\x29\x99\x63":
+        return "onenote"
+    if b"<svg" in b[:4096].lower() or ext == ".svg":
+        return "svg"
     if b[:2] == b"\x1f\x8b":
         return "gzip"
     if b[:8] == b"\x89PNG\r\n\x1a\n" or b[:3] == b"\xff\xd8\xff" or b[:4] == b"GIF8":
@@ -103,7 +107,7 @@ def detect_type(b, name=""):
 TYPE_AR = {"pe": "برنامج Windows تنفيذي (PE)", "pdf": "مستند PDF", "ooxml": "مستند Office (OOXML)",
            "ole": "مستند Office قديم (OLE)", "zip": "أرشيف ZIP", "apk": "تطبيق Android (APK)", "jar": "Java (JAR)",
            "elf": "برنامج Linux (ELF)", "rtf": "مستند RTF", "archive": "أرشيف مضغوط", "gzip": "GZIP",
-           "image": "صورة", "lnk": "اختصار Windows (LNK)", "html": "صفحة HTML", "script": "سكربت",
+           "image": "صورة", "onenote": "مستند OneNote", "svg": "صورة SVG", "lnk": "اختصار Windows (LNK)", "html": "صفحة HTML", "script": "سكربت",
            "text": "نص", "binary": "بيانات ثنائية"}
 
 
@@ -246,6 +250,18 @@ def _script_like(b, ev, kind):
         ev.append(("script_behaviour", "high" if len(hits) >= 2 else "medium",
                    "السكربت يحتوي على: " + "، ".join(sorted(set(hits))) + ".", 30 if len(hits) >= 2 else 15))
     info = {"script_hits": sorted(set(hits))}
+    if kind in ("html", "svg", "script") and re.search(r"createobjecturl|mssaveblob|new\s+blob\s*\(", text) \
+            and re.search(r"atob\s*\(|fromcharcode|uint8array", text) and re.search(r"\.download\s*=|\.click\s*\(|mssaveblob", text):
+        ev.append(("html_smuggling", "high", "الملف يبني ملفًا ثنائيًا داخل المتصفح ثم ينزّله تلقائيًا (HTML smuggling) "
+                   "لتجاوز فحص البريد.", 40))
+    if kind in ("html", "svg", "script", "text"):
+        b64 = re.findall(r"[a-z0-9+/]{400,}={0,2}", text)
+        chars = len(re.findall(r"fromcharcode|\bchr\s*\(|\\x[0-9a-f]{2}|%u[0-9a-f]{4}", text))
+        if b64 or chars >= 40:
+            ev.append(("obfuscated_code", "medium", "الشيفرة مموّهة (نصوص Base64 طويلة أو تركيب حروف برمجي كثيف).", 15))
+            info["obfuscated"] = True
+    if kind == "svg" and re.search(r"<script|onload\s*=|<foreignobject|javascript:", text):
+        ev.append(("svg_active_content", "high", "ملف SVG يحتوي على كود نشط (script / foreignObject).", 30))
     if kind == "html":
         if re.search(r"<input[^>]+type=[\"']?password", text):
             info["password_form"] = True
@@ -393,7 +409,7 @@ def analyze(data, filename="file", depth=0, vt_lookup=True):
             out["details"]["office"] = _ole(data, ev)
         elif kind == "pdf":
             out["details"]["pdf"] = _pdf(data, ev)
-        elif kind in ("script", "html", "text", "rtf"):
+        elif kind in ("script", "html", "text", "rtf", "svg"):
             out["details"]["script"] = _script_like(data, ev, kind)
         elif kind in ("zip", "jar", "apk"):
             out["details"]["archive"] = _zip(data, ev, depth)
@@ -424,5 +440,11 @@ def analyze(data, filename="file", depth=0, vt_lookup=True):
     out["evidence"] = [{"type": t, "severity": s, "description": d, "observed_in": "file"} for t, s, d, _ in ev if d]
     out["score"] = score
     out["verdict"] = "Dangerous" if score >= 60 else "Suspicious" if score >= 25 else "Safe"
+    blind = kind in ("archive", "gzip", "binary", "onenote") or "error" in out["details"] or \
+        (kind == "zip" and any(t == "encrypted_archive" for t, *_ in ev))
+    if out["verdict"] == "Safe" and blind:
+        out["verdict"] = "Unknown"         # we could not look inside: never "Safe" by default
+        out["evidence"].append({"type": "not_inspectable", "severity": "info", "observed_in": "file",
+                                "description": "لا يمكن فحص محتوى هذا النوع داخليًا (أرشيف مغلق/ثنائي غير معروف) — أدلة غير كافية."})
     out["method"] = "تحليل ساكن (Static) — الملف لا يُشغَّل أبدًا"
     return out
