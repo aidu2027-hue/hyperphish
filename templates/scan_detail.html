@@ -59,7 +59,7 @@
     <dl class="kv"><dt>المصادر</dt><dd>{% if L.intel and L.intel.hits %}{% for h in L.intel.hits %}<span class="badge sev-Critical">{{ h.source }}</span> {% endfor %}{% else %}غير مُدرج{% endif %}</dd>
     <dt>VirusTotal</dt><dd>{% if L.vt.status=='ok' %}<b style="color:{{ 'var(--bad)' if L.vt.malicious else 'inherit' }}">{{ L.vt.malicious }}</b> ضار / {{ L.vt.engines }} محرك{% else %}<span class="muted">{{ L.vt.note }}</span>{% endif %}</dd>
     <dt>تقليد الدومين</dt><dd>{% if L.lookalike and L.lookalike.matches %}{% for m in L.lookalike.matches %}<span class="chip">{{ m.brand }}</span>{% endfor %}{% else %}لا يوجد{% endif %}</dd>
-    <dt>الهدف</dt><dd>{% for l in (L.intent or {}).labels or [] %}<span class="chip" title="{{ l.why|join('، ') }}">{{ l.name }}</span>{% else %}—{% endfor %}</dd></dl>
+    <dt>الهدف</dt><dd>{% for l in (L.intent or {}).labels or [] %}<span class="chip" title="{{ l.why|join('، ') }}">{{ l.name }} · {{ {'high':'ثقة عالية','medium':'ثقة متوسطة','low':'غير مؤكد'}[l.confidence] or '' }}</span>{% else %}<span class="muted small">{{ (L.intent or {}).note or '—' }}</span>{% endfor %}</dd></dl>
     <p class="small muted mt-s">هدف الهجوم: {{ (L.intent or {}).method }}</p>
     <p class="small muted">التحليل البصري: {{ (L.visual or {}).note }}</p></div>
 </div>

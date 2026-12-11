@@ -87,10 +87,7 @@ def scan(raw_url, source="manual", with_vt=True, with_infra=True):
             or content_model.fuse(p_url, cm.get("prob_phishing"), vis_flag)
     verdict, score, summary = risk.combine(layers["url"], layers["content"], layers["infra"], layers["vt"],
                                            layers["intel"], layers["lookalike"], layers["fusion"], layers["visual"])
-    if verdict == "Safe" and layers["intent"].get("labels"):
-        # attack intent only makes sense for pages that look hostile; on safe pages keyword hits are noise
-        layers["intent"]["labels"] = []
-        layers["intent"]["note"] = "لا يُعرض هدف هجوم لأن الحكم آمن."
+    layers["intent"] = intent.assess(layers["intent"], verdict)      # intent is separate from risk and needs evidence
     evidence = []
     for name in ("url", "lookalike", "content", "visual", "infra"):
         for e in layers[name].get("evidence", []) or []:

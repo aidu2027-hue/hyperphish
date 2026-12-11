@@ -377,23 +377,32 @@ def _err_text(r):
 
 
 def _call_gemini(question, passages):
+    import time
+    if _MODEL_CACHE.get("cool", 0) > time.time():
+        raise RuntimeError("gemini http 429 (cooldown after quota error)")
     model = _MODEL_CACHE.get("m") or GEMINI_MODEL
     r = _post_gemini(model, question, passages)
-    if r.status_code in (400, 404):
-        # the configured/default model is not usable with this key: discover one that is (every time until one works) and retry
+    if r.status_code in (400, 404, 429):
+        # model unknown to this key (400/404) or ITS quota is used up (429; quotas are per model): try other available models
         avail = _list_models()
         tried = {model}
-        order = [m for m in (_pick_model(avail),) + _PREF if m and m in avail] + sorted(m for m in avail if "flash" in m and "preview" not in m)
+        lite = sorted(m for m in avail if "lite" in m and "preview" not in m and "tts" not in m)
+        order = ([m for m in (_pick_model(avail),) + _PREF if m and m in avail] + sorted(m for m in avail if "flash" in m and "preview" not in m and "image" not in m and "tts" not in m))
+        if r.status_code == 429:
+            order = lite + order                                   # lite models normally have the largest free quota
         for cand in order:
-            if cand in tried or len(tried) >= 4:
+            if cand in tried or len(tried) >= 6:
                 continue
             tried.add(cand)
             r2 = _post_gemini(cand, question, passages)
-            r = r2 if r2.status_code != 404 or r.status_code == 404 else r
+            if r2.status_code != 404:
+                r = r2
             if r2.status_code == 200:
                 _MODEL_CACHE["m"] = cand
                 r = r2
                 break
+    if r.status_code == 429:
+        _MODEL_CACHE["cool"] = time.time() + 120               # do not hammer a key whose quota is gone; fall back to extractive answers
     if r.status_code != 200:
         extra = _err_text(r)
         raise RuntimeError(f"gemini http {r.status_code}" + (f": {extra}" if extra else ""))
@@ -477,6 +486,7 @@ def llm_check():
     """Admin self-test of the Gemini connection. Never returns or logs the key; reports only what is needed to fix it."""
     import time
     mode = os.environ.get("HYPER_LLM", "auto").lower()
+    _MODEL_CACHE.pop("cool", None)
     out = {"model": _MODEL_CACHE.get("m") or GEMINI_MODEL, "mode": mode, "key_present": bool(_gemini_key()), "ok": False, "latency_ms": None, "error": None, "validated": None}
     if mode not in ("auto", "gemini"):
         out["error"] = f"HYPER_LLM={mode} يمنع Gemini"
@@ -496,10 +506,11 @@ def llm_check():
         out["latency_ms"] = int((time.time() - t0) * 1000)
         msg = str(e)
         out["error"] = msg if msg.startswith("gemini http") or msg == "empty" else type(e).__name__
+        _MODEL_CACHE.pop("cool", None) if "cooldown" not in msg else None
         if "http 400" in msg or "http 403" in msg:
             out["error"] += " (المفتاح مرفوض أو غير مفعّل لهذه الخدمة)"
         elif "http 429" in msg:
-            out["error"] += " (تجاوز الحصة)"
+            out["error"] += " (حصة المفتاح/المشروع خلصت لكل الموديلات المجرَّبة؛ فعّل الفوترة أو أنشئ مفتاحًا من مشروع جديد في Google AI Studio)"
         elif "http 404" in msg:
             out["error"] += " (الموديل غير متاح لهذا المفتاح)"
         try:                                              # names of models this key can use, to fix GEMINI_MODEL

@@ -32,9 +32,13 @@
 <dt>روابط (نسبة خارجية)</dt><dd>{{ f.links }} ({{ ((f.external_link_ratio or 0)*100)|round|int }}%)</dd><dt>علامات تجارية</dt><dd>{{ (f.brands_on_page or [])|join('، ') or '—' }}</dd></dl></div>
 
 <div class="card"><h3>{{ icon('radar') }}هدف الصفحة (النية)</h3>
-{% set il = (L.intent or {}).get('labels') %}
-{% if il %}{% for l in il %}<p class="small"><b>{{ l.name }}</b>{% if l.why %}<br><span class="muted">{{ l.why|join('، ') }}</span>{% endif %}</p>{% endfor %}
-{% else %}<p class="small muted">{{ (L.intent or {}).get('note') or 'لم تُرصد نية هجوم واضحة.' }}</p>{% endif %}
+{% set I = L.intent or {} %}{% set il = I.get('labels') %}
+{% set am = {'confirmed':'هدف مؤكد بأدلة قوية','likely':'هدف مرجّح','insufficient':'الأدلة غير كافية لتحديد الهدف','legitimate':'لا نية هجوم (نشاط يبدو شرعيًا)'}[I.get('assessment')] %}
+{% if am %}<p class="small"><b>{{ am }}</b></p>{% endif %}
+{% if il %}{% for l in il %}<p class="small"><b>{{ l.name }}</b> <span class="chip">ثقة {{ {'high':'عالية','medium':'متوسطة','low':'منخفضة'}[l.confidence] or '—' }}</span>{% if l.why %}<br><span class="muted">{{ l.why|join('، ') }}</span>{% endif %}</p>{% endfor %}
+{% else %}<p class="small muted">{{ I.get('note') or 'لم تُرصد نية هجوم واضحة.' }}</p>{% endif %}
+{% if I.get('note') and il %}<p class="small muted">{{ I.note }}</p>{% endif %}
+<p class="small muted">النية تختلف عن الخطورة: الخطورة تقول إلى أي حد الصفحة مؤذية، والنية تقول ماذا يريد المهاجم، ولا تُعرض إلا بأدلة.</p>
 <p class="small muted">{{ (L.intent or {}).get('method') }}</p></div>
 </div>
 

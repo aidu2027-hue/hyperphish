@@ -92,6 +92,7 @@ class PlatformTests(unittest.TestCase):
     def test_02_phishing_scan_end_to_end(self):
         r = self.c.post("/scan", data={"url": "http://paypal-account-verify.example-login.xyz/webscr"})
         self.assertEqual(r.status_code, 302)
+        self.assertRegex(r.headers["Location"], r"/url/\d+$")        # URL analysis has its own result page
         sid = int(r.headers["Location"].rstrip("/").split("/")[-1])
         from hyper import db
         s = db.get_scan(sid)
@@ -104,6 +105,10 @@ class PlatformTests(unittest.TestCase):
         self.assertIsNotNone(s["incident_id"])                       # auto incident
         names = [l["key"] for l in s["layers"]["intent"]["labels"]]
         self.assertIn("payment_theft", names)
+        up = self.c.get(f"/url/{sid}").get_data(as_text=True)
+        for needle in ("تحليل الرابط فقط", "احتمال التصيد", "ماذا تفعل", "الأدلة المرصودة", "شكل الرابط", "تحليل الدومين"):
+            self.assertIn(needle, up)
+        self.assertNotIn("Telegram", up)                              # page-content evidence stays out of the URL result
         page = self.c.get(f"/scan/{sid}").get_data(as_text=True)
         self.assertIn("Telegram", page)
         fu = s["layers"].get("fusion")

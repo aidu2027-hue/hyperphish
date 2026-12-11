@@ -154,3 +154,31 @@ def analyze(url, url_layer, content):
             out["labels"] = [{"key": key, "name": LABELS.get(key, key), "why": why + found.get(key, []),
                               "primary": True}] + labels
     return out
+
+
+STRUCTURAL = ("حقل كلمة مرور", "حقول بطاقة", "يطلب رمز", "ملف تنفيذي", "اسم علامة تجارية + كلمات دخول", "النموذج المدرَّب")
+
+
+def assess(out, verdict):
+    """Separate INTENT from RISK. Risk says how dangerous; intent says what the attacker wants, and only when evidence supports it.
+    Adds per-label confidence (structural page evidence counts more than a lone keyword) and an overall assessment:
+    legitimate | confirmed | likely | insufficient."""
+    labels = out.get("labels") or []
+    if verdict == "Safe":
+        out.update(labels=[], assessment="legitimate", note="لا يُعرض هدف هجوم لأن الحكم آمن؛ الصفحة تبدو نشاطًا شرعيًا.")
+        return out
+    for l in labels:
+        why = l.get("why") or []
+        structural = sum(any(k in w for k in STRUCTURAL) for w in why)
+        l["confidence"] = "high" if structural and len(why) >= 2 else "medium" if structural or len(why) >= 2 else "low"
+    labels.sort(key=lambda l: {"high": 0, "medium": 1, "low": 2}[l["confidence"]])
+    best = labels[0]["confidence"] if labels else None
+    if best in ("high", "medium") and verdict == "Dangerous":
+        out["assessment"] = "confirmed" if best == "high" else "likely"
+    elif best in ("high", "medium"):
+        out["assessment"] = "likely"
+    else:
+        out["assessment"] = "insufficient"
+        out["note"] = ("الأدلة غير كافية لتحديد هدف واضح؛ ما يظهر أدناه مجرد كلمات مرتبطة قد لا تعبّر عن النية." if labels
+                       else "الصفحة خطرة أو مشبوهة لكن لا توجد أدلة كافية لتحديد هدفها.")
+    return out

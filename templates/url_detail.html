@@ -1,0 +1,49 @@
+{% extends "base.html" %}{% from "_m.html" import verdict, icon, sev, empty %}
+{% block title %}تحليل الرابط #{{ s.id }}{% endblock %}{% block heading %}نتيجة تحليل الرابط #{{ s.id }}{% endblock %}
+{% block body %}
+{% set lv = V.level %}{% set col = {'Safe':'var(--good)','Unknown':'var(--unk)','Suspicious':'var(--warn, #d97706)','Dangerous':'var(--bad)'}[lv] %}
+<div class="card" style="border-inline-start:6px solid {{ col }}"><div class="hero">
+  <div class="info">
+    <div class="row">{{ verdict(lv) }}<span class="chip">تحليل الرابط فقط</span>{% if s.source=='qr' %}<span class="chip">{{ icon('qr') }} وصل عبر QR</span>{% endif %}</div>
+    <div class="host mt-s">{{ s.host }}</div>
+    <div class="mono small muted" style="word-break:break-all">{{ s.url }}</div>
+    <p class="mt-s">{{ V.summary }}</p>
+  </div>
+  <div class="actions">
+    <a class="btn" href="{{ url_for('pages.content_detail', scan_id=s.id) }}">{{ icon('code') }}تحليل المحتوى لنفس الرابط</a>
+    <a class="btn ghost" href="{{ url_for('pages.scan_detail', scan_id=s.id) }}">{{ icon('layers') }}التحليل الكامل متعدد الطبقات</a>
+    <a class="btn ghost" href="{{ url_for('pages.analyst', scan=s.id) }}">{{ icon('spark') }}اسأل المساعد</a>
+  </div>
+</div>
+<p class="small muted mt-s">مستوى الخطورة (من تحليل الرابط وحده):</p>
+<div style="display:flex;gap:4px;direction:rtl">
+ {% for k,name,c in [('Safe','آمن','var(--good)'),('Unknown','أدلة غير كافية','var(--unk)'),('Suspicious','مشبوه','var(--warn, #d97706)'),('Dangerous','خطير','var(--bad)')] %}
+ <div style="flex:1;text-align:center;padding:8px 4px;border-radius:8px;font-size:.85rem;background:{{ c if k==lv else 'transparent' }};color:{{ '#fff' if k==lv else 'inherit' }};border:1px solid {{ c }};opacity:{{ 1 if k==lv else 0.5 }}">{{ name }}</div>{% endfor %}
+</div></div>
+
+<div class="grid g2 mt">
+ <div class="card"><h3>{{ icon('cpu') }}احتمال التصيد (تقدير النموذج)</h3>
+ {% if V.model_ok and V.prob is not none %}
+  <div class="row"><b style="font-size:1.8rem">{{ V.prob|pct }}</b><span class="end small muted">{{ V.model }}</span></div>
+  <div class="bar mt-s mb"><i style="width:{{ (V.prob*100)|round }}%"></i></div>
+  <p class="small muted">هذه نسبة يقدّرها نموذج تعلُّم آلي من شكل الرابط فقط، وليست ضمانًا. قد تخطئ في الاتجاهين، ولذلك نعرض معها الأدلة والتوصية.</p>
+  {% if V.factors %}<p class="small muted mt">العوامل الأكثر تأثيرًا على التقدير (أحمر يرفع الخطر، أخضر يخفضه):</p>
+  {% for x in V.factors %}<div class="row small"><span>{{ x|factor_ar }}</span><span class="end mono" style="color:{{ 'var(--bad)' if x.effect > 0 else 'var(--good)' }}">{{ '%+.2f'|format(x.effect) }}</span></div>{% endfor %}{% endif %}
+ {% else %}<p class="muted">نموذج الرابط غير متاح لهذا الفحص، لذلك الحكم يعتمد على القواعد والاستخبارات فقط.</p>{% endif %}</div>
+ <div class="card"><h3>{{ icon('alert') }}ماذا تفعل؟</h3><p>{{ V.recommendation }}</p></div>
+</div>
+
+<div class="card mt"><h3>{{ icon('target') }}الأدلة المرصودة ({{ V.evidence|length }})</h3>
+{% if V.evidence %}<div class="tbl"><table><tr><th>الخطورة</th><th>الدليل</th><th>لماذا يهم</th><th>المصدر</th></tr>
+{% for e in V.evidence %}<tr><td>{{ sev(e.severity) }}</td><td>{{ e.title }}</td><td class="small muted">{{ e.meaning }}</td><td class="small">{{ e.group }}</td></tr>{% endfor %}</table></div>
+{% else %}{{ empty('لم تُرصد مؤشرات مشبوهة على مستوى الرابط.', 'check') }}{% endif %}</div>
+
+<div class="grid g3 mt">
+ <div class="card"><h3>{{ icon('link') }}شكل الرابط</h3><dl class="kv small">{% for k,v in V.anatomy %}<dt>{{ k }}</dt><dd class="{{ 'mono' if k in ('اسم المضيف','الدومين المسجَّل') }}" style="word-break:break-all">{{ v }}</dd>{% endfor %}</dl></div>
+ <div class="card"><h3>{{ icon('globe') }}تحليل الدومين</h3><dl class="kv small">{% for k,v in V.domain %}<dt>{{ k }}</dt><dd style="word-break:break-all">{{ v }}</dd>{% endfor %}</dl>
+ <p class="small muted">عمر الدومين والمسجِّل والشهادة تظهر عند تفعيل فحص البنية التحتية في الفحص الكامل.</p></div>
+ <div class="card"><h3>{{ icon('layers') }}التحويلات</h3>
+ {% if V.redirects %}{% for h in V.redirects %}<div class="row small"><span class="mono" style="word-break:break-all">{{ h.url }}</span><span class="end">{{ h.status }}</span></div>{% endfor %}
+ {% else %}<p class="small muted">لم تُتتبَّع تحويلات (الصفحة لم تُجلب في هذا الفحص أو لا توجد تحويلات).</p>{% endif %}</div>
+</div>
+{% endblock %}

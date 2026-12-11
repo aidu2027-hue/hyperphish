@@ -1,0 +1,84 @@
+"""View-model for the URL-analysis result page (/url/<id>). Uses ONLY URL-level evidence: the URL model, URL rules, look-alike
+detection, threat-intel hits, domain registration / certificate facts and VirusTotal. It never uses page content, so the URL result
+and the page-content result stay separate."""
+import re
+from urllib.parse import urlparse
+
+URL_RULES = {   # evidence type -> (severity, Arabic explanation, what it means for the risk)
+    "is_ip": ("high", "المضيف عنوان IP وليس اسم دومين.", "المواقع الشرعية نادرًا ما تستخدم IP مباشرة"),
+    "has_at": ("high", "الرابط يحتوي على '@' قبل المضيف، وهذا قد يخفي الوجهة الحقيقية.", "يخدع القارئ ليظن أن الوجهة موقع آخر"),
+    "has_punycode": ("high", "المضيف يستخدم punycode (xn--) الذي قد يقلّد حروفًا أخرى.", "يُستخدم لانتحال دومينات مألوفة بحروف مشابهة"),
+    "brand_not_owner": ("high", "يظهر اسم علامة تجارية معروفة، لكن الموقع ليس ملكًا لها.", "انتحال علامة تجارية شائع في التصيد"),
+    "credential_words_in_host": ("medium", "اسم المضيف يحتوي على كلمات دخول (login, verify, account...).", "تُستخدم لإيهام الضحية بأنها صفحة حساب"),
+    "is_hosting_platform": ("low", "الموقع صفحة فرعية على منصة استضافة مشتركة.", "المنصة نفسها موثوقة لكن أي شخص يستطيع نشر صفحة عليها"),
+    "has_port": ("low", "الرابط يستخدم منفذًا (port) صريحًا.", "غير معتاد في المواقع العامة"),
+}
+SEV_W = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}
+LEVELS = {
+    "Dangerous": ("خطير", "لا تفتح الرابط ولا تُدخل أي بيانات. إن وصلك في رسالة فلا تردّ عليها، وأبلغ الجهة المعنية أو فريق الأمن، واحذف الرسالة. إن كنت فتحته وأدخلت بيانات فغيّر كلمة المرور فورًا وفعّل التحقق بخطوتين."),
+    "Suspicious": ("مشبوه", "تجنّب فتح الرابط من الرسالة أو الرابط نفسه. إن كنت تحتاجه فادخل الموقع بكتابة عنوانه الرسمي بنفسك، ولا تُدخل بيانات حساس فيه، وراجع مع الجهة المرسلة بقناة أخرى."),
+    "Safe": ("آمن", "لا توجد مؤشرات تصيد على مستوى الرابط. هذا لا يضمن سلامة الصفحة نفسها؛ ابقَ حذرًا قبل إدخال كلمات المرور وراجع تحليل المحتوى للتأكد."),
+    "Unknown": ("أدلة غير كافية", "لا نملك أدلة كافية للحكم. لا تُدخل بيانات حساسة، وتحقق من المصدر، وجرّب تحليل المحتوى أو فحصًا كاملًا للحصول على أدلة إضافية."),
+}
+
+
+def anatomy(url, reg_domain):
+    p = urlparse(url)
+    host = (p.hostname or "")
+    sub = host[:-len(reg_domain)].rstrip(".") if reg_domain and host.endswith(reg_domain) else ""
+    return [("البروتوكول", p.scheme.upper() + (" (غير مشفّر)" if p.scheme == "http" else "")), ("اسم المضيف", host),
+            ("الدومين المسجَّل", reg_domain or "—"), ("نطاقات فرعية", f"{len(sub.split('.')) if sub else 0}" + (f" ({sub})" if sub else "")),
+            ("طول الرابط", f"{len(url)} حرف"), ("عمق المسار", str(len([x for x in p.path.split('/') if x]))),
+            ("معاملات الاستعلام", str(len([x for x in p.query.split('&') if x]))), ("منفذ صريح", str(p.port) if p.port else "لا"),
+            ("حروف غير لاتينية", "نعم" if re.search(r"[^\x00-\x7f]", host) else "لا")]
+
+
+def build(s):
+    L = s.get("layers") or {}
+    u, lk, intel, inf, vt = (L.get(k) or {} for k in ("url", "lookalike", "intel", "infra", "vt"))
+    ev = []
+    for e in u.get("evidence", []) or []:
+        sev, text, meaning = URL_RULES.get(e["type"], ("low", e.get("description", ""), ""))
+        ev.append({"group": "الرابط", "severity": sev, "title": text, "meaning": meaning})
+    for e in lk.get("evidence", []) or []:
+        ev.append({"group": "تقليد الدومين", "severity": e.get("severity", "medium"), "title": e.get("description", ""),
+                   "meaning": "الدومين مصمَّم ليشبه علامة معروفة"})
+    for h in intel.get("hits", []) or []:
+        ev.append({"group": "الاستخبارات", "severity": "critical", "title": f"الـ {h['type']} مُدرج في مصدر التهديدات {h['source']} (آخر ظهور {h.get('last_seen', '—')}).",
+                   "meaning": "جهة خارجية سبق أن رصدته في هجمات"})
+    for e in inf.get("evidence", []) or []:
+        if e.get("severity") != "info":
+            ev.append({"group": "الدومين", "severity": e.get("severity", "low"), "title": e.get("description", ""), "meaning": "من بيانات تسجيل الدومين والشهادة"})
+    if vt.get("status") == "ok" and vt.get("malicious"):
+        ev.append({"group": "VirusTotal", "severity": "high", "title": f"{vt['malicious']} محرك من {vt.get('engines')} يصنّف الرابط كضار.", "meaning": "إجماع محركات فحص خارجية"})
+    ev.sort(key=lambda e: -SEV_W.get(e["severity"], 0))
+    # URL-only verdict (page content is deliberately NOT used)
+    dec, p = u.get("decision"), u.get("prob_phishing")
+    worst = max([SEV_W.get(e["severity"], 0) for e in ev] or [0])
+    if intel.get("hits") or (vt.get("status") == "ok" and (vt.get("malicious") or 0) >= 3):
+        level = "Dangerous"
+    elif u.get("status") == "ok" and dec == "phishing":
+        level = "Dangerous" if (p or 0) >= 0.9 or worst >= 3 else "Suspicious"
+    elif worst >= 3:
+        level = "Suspicious"
+    elif u.get("status") == "ok" and dec == "legit":
+        level = "Safe"
+    else:
+        level = "Unknown"
+    top = [e["title"] for e in ev[:3]]
+    why = {"Dangerous": "رُصدت مؤشرات قوية على أن الرابط تصيّد", "Suspicious": "رُصدت مؤشرات مقلقة لكنها لا تكفي للجزم",
+           "Safe": "لم تُرصد مؤشرات تصيد على مستوى الرابط", "Unknown": "الأدلة المتاحة لا تكفي لحكم موثوق"}[level]
+    summary = why + (": " + "؛ ".join(top) if top and level != "Safe" else ".")
+    if u.get("status") == "ok" and p is not None:
+        summary += f" تقدير النموذج لاحتمال التصيد {p:.0%}."
+    who = inf.get("whois") or {}
+    tls = inf.get("tls") or {}
+    domain = [("الدومين", s.get("reg_domain") or s.get("host")), ("عنوان IP", s.get("ip") or "—"),
+              ("عمر الدومين", f"{who['age_days']} يوم" if who.get("age_days") is not None else "غير متاح (لم يُجرَ فحص البنية)"),
+              ("المسجِّل", who.get("registrar") or "—"), ("شهادة TLS", tls.get("issuer") or ("غير متاح" if tls.get("status") != "ok" else "—")),
+              ("مصادر التهديد", "مُدرج" if intel.get("hits") else "غير مُدرج")]
+    chain = (((L.get("content") or {}).get("facts") or {}).get("redirect_chain")) or []
+    return {"level": level, "label": LEVELS[level][0], "recommendation": LEVELS[level][1], "prob": p, "summary": summary,
+            "evidence": ev, "anatomy": anatomy(s["url"], s.get("reg_domain")), "domain": domain, "redirects": chain,
+            "factors": [f for f in (u.get("top_factors") or [])][:8], "model": u.get("model_version"), "model_ok": u.get("status") == "ok",
+            "step": {"Safe": 1, "Unknown": 2, "Suspicious": 3, "Dangerous": 4}[level]}

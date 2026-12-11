@@ -202,3 +202,30 @@ class GeminiModelDiscovery(unittest.TestCase):
     def test_pick_prefers_configured_then_flash(self):
         self.assertEqual(A._pick_model(["gemini-2.0-flash", "gemini-2.5-flash"]), "gemini-2.5-flash")
         self.assertEqual(A._pick_model(["gemini-3-flash", "gemini-3-pro"]), "gemini-3-flash")
+
+
+class GeminiQuota(unittest.TestCase):
+    def setUp(self):
+        A._MODEL_CACHE.clear()
+
+    def _r(self, code, body=None):
+        r = mock.Mock(); r.status_code = code; r.json.return_value = body or {}; return r
+
+    def test_429_on_one_model_falls_to_lite_model(self):
+        ok = self._r(200, {"candidates": [{"content": {"parts": [{"text": "جواب"}]}}]})
+        post = lambda url, **kw: self._r(429, {"error": {"message": "quota"}}) if "lite" not in url else ok
+        lst = self._r(200, {"models": [{"name": "models/" + n, "supportedGenerationMethods": ["generateContent"]} for n in ("gemini-2.5-flash", "gemini-2.5-flash-lite")]})
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "K"}), mock.patch.object(A.requests, "post", side_effect=post), mock.patch.object(A.requests, "get", return_value=lst):
+            self.assertEqual(A._call_gemini("س", [{"text": "x", "title": "t", "src": "s"}]), "جواب")
+        self.assertEqual(A._MODEL_CACHE["m"], "gemini-2.5-flash-lite")
+
+    def test_all_429_sets_cooldown_and_reports_google_message(self):
+        post = lambda url, **kw: self._r(429, {"error": {"message": "You exceeded your current quota"}})
+        lst = self._r(200, {"models": [{"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]}]})
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "K"}), mock.patch.object(A.requests, "post", side_effect=post), mock.patch.object(A.requests, "get", return_value=lst):
+            with self.assertRaises(RuntimeError) as cm:
+                A._call_gemini("س", [{"text": "x", "title": "t", "src": "s"}])
+            self.assertIn("429", str(cm.exception)); self.assertIn("quota", str(cm.exception))
+            with self.assertRaises(RuntimeError) as cm2:                      # second call is short-circuited
+                A._call_gemini("س", [{"text": "x", "title": "t", "src": "s"}])
+            self.assertIn("cooldown", str(cm2.exception))

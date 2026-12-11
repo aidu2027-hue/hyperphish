@@ -239,9 +239,16 @@ def scan():
         except ValueError as e:
             flash(str(e), "error")
             return redirect(url_for("pages.scan"))
-        return redirect(url_for("pages.scan_detail", scan_id=rec["id"]))
+        return redirect(url_for("pages.url_detail", scan_id=rec["id"]))
     recent = db.query("SELECT id,created_at,url,verdict,score FROM scans ORDER BY id DESC LIMIT ?", (_page(25),))
     return render_template("scan.html", active="scan", recent=recent)
+
+
+@bp.route("/url/<int:scan_id>")
+def url_detail(scan_id):
+    s = db.get_scan(scan_id) or abort(404)
+    from ..services import url_view
+    return render_template("url_detail.html", active="scan", s=s, V=url_view.build(s))
 
 
 @bp.route("/scan/<int:scan_id>")
