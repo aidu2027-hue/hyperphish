@@ -335,7 +335,8 @@ pre.code{direction:ltr;text-align:left;font:12px/1.6 var(--mono);white-space:pre
   .burger{display:grid}
   .sb-toggle{display:none}
   .g2,.g3,.g4,.g5{grid-template-columns:1fr}.span2,.span3{grid-column:auto}
-  .top{flex-wrap:wrap}.top form{order:3;max-width:none;flex-basis:100%}
+  html,body{overflow-x:clip}
+  .top{flex-wrap:nowrap}.top>div{min-width:0;flex:1 1 0}.top h1{white-space:normal;overflow-wrap:anywhere;line-height:1.35;font-size:16px}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media print{.sb,.top,.bg,.btn,.no-print{display:none!important}.main{margin:0}.card{box-shadow:none;backdrop-filter:none;background:#fff}}
