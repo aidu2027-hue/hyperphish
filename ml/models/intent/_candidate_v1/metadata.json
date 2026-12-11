@@ -1,0 +1,47 @@
+{
+ "model_version": "intent-v1.0",
+ "n": 56,
+ "classes": {
+  "banking_fraud": 2,
+  "credential_theft": 35,
+  "crypto_theft": 11,
+  "malware_delivery": 4,
+  "scam_other": 4
+ },
+ "cv_folds": 2,
+ "cv_macro_f1": 0.4938,
+ "rules_macro_f1": 0.3651,
+ "cv_report": {
+  "banking_fraud": {
+   "precision": 0.0,
+   "recall": 0.0,
+   "f1-score": 0.0,
+   "support": 2.0
+  },
+  "credential_theft": {
+   "precision": 0.778,
+   "recall": 1.0,
+   "f1-score": 0.875,
+   "support": 35.0
+  },
+  "crypto_theft": {
+   "precision": 0.875,
+   "recall": 0.636,
+   "f1-score": 0.737,
+   "support": 11.0
+  },
+  "malware_delivery": {
+   "precision": 0.0,
+   "recall": 0.0,
+   "f1-score": 0.0,
+   "support": 4.0
+  },
+  "scam_other": {
+   "precision": 1.0,
+   "recall": 0.75,
+   "f1-score": 0.857,
+   "support": 4.0
+  }
+ },
+ "labelling": "one primary intent per page, assigned by a human annotator from the page title, visible text, URL and form fields; pages with no visible lure were left out"
+}
