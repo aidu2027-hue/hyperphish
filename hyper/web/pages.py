@@ -292,7 +292,9 @@ def content():
 @bp.route("/content/<int:scan_id>")
 def content_detail(scan_id):
     s = db.get_scan(scan_id) or abort(404)
-    return render_template("content_detail.html", active="content", s=s, L=s["layers"], c=(s["layers"].get("content") or {}))
+    from ..services import url_view
+    c = s["layers"].get("content") or {}
+    return render_template("content_detail.html", active="content", s=s, L=s["layers"], c=c, G=url_view.content_gauge(c))
 
 
 @bp.route("/visual")
@@ -558,6 +560,9 @@ def qr():
         from ..analysis import qr as qr_an
         res = qr_an.analyze_image(data)
         res["filename"] = os.path.basename(name or "image")[:120]
+        from ..services import url_view
+        for code in res.get("codes", []):
+            code["gauge"] = url_view.qr_gauge(code.get("analysis"))
         db.audit(_u(), "تحليل صورة QR", res["filename"])
     rows = db.query("SELECT id,created_at,url,verdict,score FROM scans WHERE source='qr' ORDER BY id DESC LIMIT 30")
     return render_template("qr.html", active="qr", rows=rows, res=res)

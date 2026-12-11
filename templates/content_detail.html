@@ -1,9 +1,14 @@
-{% extends "base.html" %}{% from "_m.html" import verdict, status, icon, empty %}
+{% extends "base.html" %}{% from "_m.html" import verdict, status, icon, empty, gauge, levelbar %}
 {% block title %}تحليل محتوى #{{ s.id }}{% endblock %}{% block heading %}تحليل محتوى الصفحة #{{ s.id }}{% endblock %}
 {% block body %}
 {% set f = c.get('facts', {}) %}{% set po = c.get('page_only') %}{% set m = c.get('model') or {} %}
-<div class="card"><h3>{{ icon('code') }}الصفحة المفحوصة</h3>
-<p class="mono small" style="word-break:break-all">{{ s.url }}</p>
+<div class="card"><div class="hero">{{ gauge(G.score, G.level) }}
+<div class="info"><div class="row">{{ verdict(G.level) }}<span class="chip">تحليل محتوى الصفحة فقط</span></div>
+<div class="host mt-s">{{ s.host }}</div><p class="mono small muted" style="word-break:break-all">{{ s.url }}</p>
+{% if G.prob is not none %}<p class="small mt-s">احتمال التصيد من المحتوى: <b>{{ G.prob|pct }}</b> (تقدير نموذج، وليس ضمانًا)</p>{% endif %}</div>
+<div class="actions"><a class="btn ghost" href="{{ url_for('pages.url_detail', scan_id=s.id) }}">{{ icon('link') }}تحليل الرابط</a></div></div>
+{{ levelbar(G.level) }}
+<h3 class="mt">{{ icon('code') }}الصفحة المفحوصة</h3>
 <p class="small muted">هذه النتيجة تخص <b>محتوى الصفحة فقط</b> (HTML والنماذج والسكربتات والنص). لا تستخدم اسم الدومين ولا نتيجة تحليل الرابط. <a href="{{ url_for('pages.scan_detail', scan_id=s.id) }}">عرض التحليل الكامل متعدد الطبقات</a> · <a href="{{ url_for('pages.content') }}">تحليل صفحة أخرى</a></p></div>
 
 {% if c.status != 'ok' %}

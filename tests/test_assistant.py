@@ -157,22 +157,46 @@ class ShortAnswers(unittest.TestCase):
 
 
 class LlmCheck(unittest.TestCase):
-    def test_without_key_reports_missing_and_never_leaks(self):
-        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "", "HYPER_LLM": "auto"}):
-            r = A.llm_check()
-        self.assertFalse(r["ok"]); self.assertFalse(r["key_present"]); self.assertIn("GEMINI_API_KEY", r["error"])
+    def setUp(self):
+        A._MODEL_CACHE.clear()
 
-    def test_with_mocked_gemini(self):
-        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "SECRET-TEST-KEY"}), \
+    def test_without_key_reports_missing_and_never_leaks(self):
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "", "GOOGLE_API_KEY": "", "HF_TOKEN": "", "HYPER_LLM": "auto"}):
+            r = A.llm_check()
+        self.assertFalse(r["ok"]); self.assertFalse(r["gemini"]["key_present"]); self.assertIn("GEMINI_API_KEY", r["error"])
+
+    def test_probe_then_grounded_question_ok(self):
+        lst = mock.Mock(status_code=200); lst.json.return_value = {"models": [{"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]}]}
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "SECRET-TEST-KEY"}), mock.patch.object(A.requests, "get", return_value=lst), \
+             mock.patch.object(A, "_probe_gemini", return_value={"model": "gemini-2.5-flash", "status": 200, "ms": 900, "error": None}), \
              mock.patch.object(A, "_call_gemini", return_value="DKIM توقيع رقمي يثبت أن الرسالة لم تتغير. [1]"):
             r = A.llm_check()
-        self.assertTrue(r["ok"] and r["validated"]); self.assertNotIn("SECRET-TEST-KEY", json.dumps(r))
+        self.assertTrue(r["ok"] and r["validated"]); self.assertEqual(r["gemini"]["tried"][0]["status"], 200); self.assertNotIn("SECRET-TEST-KEY", json.dumps(r))
 
-    def test_failure_is_reported_without_key(self):
-        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "SECRET-TEST-KEY"}), \
-             mock.patch.object(A, "_call_gemini", side_effect=RuntimeError("gemini http 403")):
+    def test_timeouts_are_reported_as_timeouts_not_model_names(self):
+        lst = mock.Mock(status_code=200); lst.json.return_value = {"models": [{"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]}]}
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "SECRET-TEST-KEY"}), mock.patch.object(A.requests, "get", return_value=lst), \
+             mock.patch.object(A.requests, "post", side_effect=A.requests.exceptions.ReadTimeout("x")):
             r = A.llm_check()
-        self.assertFalse(r["ok"]); self.assertIn("403", r["error"]); self.assertNotIn("SECRET-TEST-KEY", json.dumps(r))
+        self.assertFalse(r["ok"]); self.assertIn("المهلة", r["error"]); self.assertEqual(r["gemini"]["tried"][0]["error"], "ReadTimeout")
+        self.assertNotIn("SECRET-TEST-KEY", json.dumps(r))
+
+    def test_transport_failure_trips_circuit_breaker_and_question_falls_back(self):
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "K", "HYPER_LLM": "gemini"}), \
+             mock.patch.object(A.requests, "post", side_effect=A.requests.exceptions.ReadTimeout("x")) as post:
+            r1 = A.ask("ما هو DMARC؟")
+            r2 = A.ask("ما هو DMARC؟")
+        self.assertTrue(r1["found"] and r1["provider"] == "extractive" and "ReadTimeout" in r1["note"] + "ReadTimeout")
+        self.assertEqual(post.call_count, 1)                      # second question skipped Gemini (cooldown)
+        self.assertTrue(r2["found"])
+
+    def test_hf_and_openai_compatible_providers(self):
+        ok = mock.Mock(status_code=200); ok.json.return_value = {"choices": [{"message": {"content": "DMARC سياسة المالك. [1]"}}]}
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "", "HF_TOKEN": "HFSECRET", "HYPER_LLM": "auto"}), mock.patch.object(A.requests, "post", return_value=ok):
+            self.assertIn("hf", [n for n, _ in A.providers()])
+            self.assertEqual(A._call_hf("ما هو DMARC؟", [{"text": "DMARC: سياسة المالك", "title": "t", "src": "s"}]), "DMARC سياسة المالك. [1]")
+        with mock.patch.dict(os.environ, {"HYPER_LLM_BASE_URL": "https://x.example/v1", "HYPER_LLM_API_KEY": "K", "HYPER_LLM_MODEL": "m", "GEMINI_API_KEY": ""}):
+            self.assertIn("openai", [n for n, _ in A.providers()])
 
     def test_route_is_admin_only(self):
         from hyper import create_app

@@ -21,7 +21,7 @@ from . import rag
 
 GEMINI_MODEL = (os.environ.get("GEMINI_MODEL") or "gemini-2.5-flash").strip()
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-LLM_TIMEOUT = float(os.environ.get("HYPER_LLM_TIMEOUT", "8"))          # serverless functions are short-lived
+LLM_TIMEOUT = float(os.environ.get("HYPER_LLM_TIMEOUT", "15"))         # generation can take several seconds on free tiers
 USER_LLM_PER_HOUR = int(os.environ.get("HYPER_LLM_PER_USER_HOUR", "30"))
 GLOBAL_LLM_PER_HOUR = int(os.environ.get("HYPER_LLM_GLOBAL_HOUR", "300"))
 
@@ -381,7 +381,13 @@ def _call_gemini(question, passages):
     if _MODEL_CACHE.get("cool", 0) > time.time():
         raise RuntimeError("gemini http 429 (cooldown after quota error)")
     model = _MODEL_CACHE.get("m") or GEMINI_MODEL
-    r = _post_gemini(model, question, passages)
+    try:
+        r = _post_gemini(model, question, passages)
+    except requests.RequestException as e:                    # timeout / connection problem: do not make every question wait again
+        _MODEL_CACHE["cool"] = time.time() + 60
+        raise RuntimeError(f"gemini {type(e).__name__}")
+    if r.status_code >= 500:
+        _MODEL_CACHE["cool"] = time.time() + 60
     if r.status_code in (400, 404, 429):
         # model unknown to this key (400/404) or ITS quota is used up (429; quotas are per model): try other available models
         avail = _list_models()
@@ -412,6 +418,43 @@ def _call_gemini(question, passages):
     if not text:
         raise RuntimeError("empty")
     return text
+
+
+def _openai_compat(base, key, model, question, passages):
+    r = requests.post(base.rstrip("/") + "/chat/completions", timeout=LLM_TIMEOUT,
+                      headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                      json={"model": model, "temperature": 0.1, "max_tokens": 400,
+                            "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": _prompt(question, passages)}]})
+    if r.status_code != 200:
+        try:
+            extra = str((r.json().get("error") or {}).get("message") or r.text)[:120]
+        except Exception:
+            extra = ""
+        raise RuntimeError(f"http {r.status_code}" + (f": {extra}" if extra else ""))
+    ch = (r.json().get("choices") or [{}])[0]
+    t = ((ch.get("message") or {}).get("content") or "").strip()
+    if not t:
+        raise RuntimeError("empty")
+    return t
+
+
+def _hf_cfg():
+    return ("https://router.huggingface.co/v1", os.environ.get("HF_TOKEN", ""), (os.environ.get("HF_MODEL") or "Qwen/Qwen2.5-7B-Instruct").strip())
+
+
+def _gen_cfg():
+    return ((os.environ.get("HYPER_LLM_BASE_URL") or "").strip(), os.environ.get("HYPER_LLM_API_KEY", ""), (os.environ.get("HYPER_LLM_MODEL") or "").strip())
+
+
+def _call_hf(question, passages):
+    b, k, m = _hf_cfg()
+    return _openai_compat(b, k, m, question, passages)
+
+
+def _call_openai(question, passages):
+    b, k, m = _gen_cfg()
+    return _openai_compat(b, k, m, question, passages)
+
 
 
 class _Unavailable(Exception):
@@ -457,12 +500,17 @@ def validate(answer, passages, question=""):
 
 
 def providers():
+    """Optional LLM back-ends in priority order. The extractive (retrieval-only) answer is always the final fallback."""
     mode = os.environ.get("HYPER_LLM", "auto").lower()
     if mode == "off":
         return []
     out = []
     if mode in ("auto", "gemini") and _gemini_key():
         out.append(("gemini", _call_gemini))
+    if mode in ("auto", "openai") and all(_gen_cfg()):
+        out.append(("openai", _call_openai))
+    if mode in ("auto", "hf") and _hf_cfg()[1]:
+        out.append(("hf", _call_hf))
     if mode in ("auto", "ollama"):
         out.append(("ollama", _call_ollama))
     return out
@@ -479,44 +527,92 @@ def status():
             oll = reports.ollama_available()
         except Exception:
             oll = False
-    return {"gemini": gem, "ollama": oll, "model": GEMINI_MODEL, "providers": [n for n, ok in (("gemini", gem), ("ollama", oll)) if ok]}
+    hf = bool(_hf_cfg()[1]) and mode in ("auto", "hf")
+    oa = all(_gen_cfg()) and mode in ("auto", "openai")
+    return {"gemini": gem, "ollama": oll, "hf": hf, "openai": oa, "model": GEMINI_MODEL,
+            "providers": [n for n, ok in (("gemini", gem), ("openai", oa), ("hf", hf), ("ollama", oll)) if ok]}
+
+
+def _probe_gemini(model, timeout):
+    import time
+    t0 = time.time()
+    cfg = {"temperature": 0, "maxOutputTokens": 16}
+    if "2.5" in model and "pro" not in model:
+        cfg["thinkingConfig"] = {"thinkingBudget": 0}
+    try:
+        r = requests.post(GEMINI_URL.format(model=model), timeout=timeout, headers={"x-goog-api-key": _gemini_key(), "Content-Type": "application/json"},
+                          json={"contents": [{"role": "user", "parts": [{"text": "Reply with the single word OK."}]}], "generationConfig": cfg})
+        ms = int((time.time() - t0) * 1000)
+        if r.status_code == 200:
+            return {"model": model, "status": 200, "ms": ms, "error": None}
+        return {"model": model, "status": r.status_code, "ms": ms, "error": _err_text(r)}
+    except Exception as e:
+        return {"model": model, "status": None, "ms": int((time.time() - t0) * 1000), "error": type(e).__name__}
 
 
 def llm_check():
-    """Admin self-test of the Gemini connection. Never returns or logs the key; reports only what is needed to fix it."""
+    """Admin self-test with REAL requests: probes the Gemini models this key can see (status + latency each), then runs one grounded
+    question on the first that works; also reports the other configured providers. Never returns or logs any key."""
     import time
-    mode = os.environ.get("HYPER_LLM", "auto").lower()
+    t_start = time.time()
     _MODEL_CACHE.pop("cool", None)
-    out = {"model": _MODEL_CACHE.get("m") or GEMINI_MODEL, "mode": mode, "key_present": bool(_gemini_key()), "ok": False, "latency_ms": None, "error": None, "validated": None}
-    if mode not in ("auto", "gemini"):
-        out["error"] = f"HYPER_LLM={mode} يمنع Gemini"
-        return out
-    if not out["key_present"]:
+    mode = os.environ.get("HYPER_LLM", "auto").lower()
+    out = {"mode": mode, "ok": False, "gemini": {"key_present": bool(_gemini_key()), "tried": [], "ok": False},
+           "providers_configured": [n for n, _ in providers()], "error": None, "model": None, "latency_ms": None, "validated": None}
+    g = out["gemini"]
+    if not g["key_present"]:
         out["error"] = "GEMINI_API_KEY غير مضبوط في إعدادات البيئة"
-        return out
-    passages = [{"text": "DKIM: توقيع رقمي على الرسالة يثبت أنها لم تتغير ومن دومين معين.", "title": "اختبار", "src": "selftest"}]
-    t0 = time.time()
-    try:
-        text = _call_gemini("ما هو DKIM؟", passages)
-        out["latency_ms"] = int((time.time() - t0) * 1000)
-        out["model"] = _MODEL_CACHE.get("m") or GEMINI_MODEL
-        out["ok"] = True
-        out["validated"] = validate(text, passages, "ما هو DKIM؟")[0]      # does a real answer pass the grounding validator?
-    except Exception as e:
-        out["latency_ms"] = int((time.time() - t0) * 1000)
-        msg = str(e)
-        out["error"] = msg if msg.startswith("gemini http") or msg == "empty" else type(e).__name__
-        _MODEL_CACHE.pop("cool", None) if "cooldown" not in msg else None
-        if "http 400" in msg or "http 403" in msg:
-            out["error"] += " (المفتاح مرفوض أو غير مفعّل لهذه الخدمة)"
-        elif "http 429" in msg:
-            out["error"] += " (حصة المفتاح/المشروع خلصت لكل الموديلات المجرَّبة؛ فعّل الفوترة أو أنشئ مفتاحًا من مشروع جديد في Google AI Studio)"
-        elif "http 404" in msg:
-            out["error"] += " (الموديل غير متاح لهذا المفتاح)"
-        try:                                              # names of models this key can use, to fix GEMINI_MODEL
-            out["available_models"] = _list_models()[:12]
-        except Exception:
-            pass
+    elif mode not in ("auto", "gemini"):
+        out["error"] = f"HYPER_LLM={mode} يمنع Gemini"
+    else:
+        try:
+            avail = _list_models()
+            g["available_models"] = avail[:12]
+        except Exception as e:
+            avail = []
+            g["list_error"] = str(e) if str(e).startswith("gemini http") else type(e).__name__
+        pref = [m for m in ((os.environ.get("GEMINI_MODEL") or "").strip(),) + _PREF if m and (not avail or m in avail)]
+        lite = sorted(m for m in avail if "lite" in m and "preview" not in m and "tts" not in m)
+        cands = []
+        for m in pref[:2] + lite[:1] + pref[2:]:
+            if m not in cands:
+                cands.append(m)
+        for m in cands[:4]:
+            if time.time() - t_start > 40:
+                break
+            res = _probe_gemini(m, 15)
+            g["tried"].append(res)
+            if res["status"] == 200:
+                _MODEL_CACHE["m"] = m
+                g["ok"] = True
+                break
+        if g["ok"]:
+            passages = [{"text": "DKIM: توقيع رقمي على الرسالة يثبت أنها لم تتغير ومن دومين معين.", "title": "اختبار", "src": "selftest"}]
+            t0 = time.time()
+            try:
+                text = _call_gemini("ما هو DKIM؟", passages)
+                out.update(ok=True, model=_MODEL_CACHE.get("m"), latency_ms=int((time.time() - t0) * 1000),
+                           validated=validate(text, passages, "ما هو DKIM؟")[0])
+            except Exception as e:
+                out["error"] = "نجح الاتصال لكن سؤال الاختبار فشل: " + (str(e) if str(e).startswith("gemini") else type(e).__name__)
+        else:
+            codes = {x["status"] for x in g["tried"]}
+            hint = ("الحصة خلصت (429) لكل الموديلات المجرَّبة؛ فعّل الفوترة أو أنشئ مفتاحًا من مشروع جديد في Google AI Studio" if 429 in codes else
+                    "المفتاح مرفوض أو غير مفعّل للخدمة" if codes & {400, 401, 403} else
+                    "انتهت المهلة قبل وصول رد: المشكلة في سرعة الاتصال أو ضغط على الخدمة، وليست في اسم الموديل" if None in codes and codes == {None} else "")
+            out["error"] = "Gemini لا يعمل: " + (hint or "راجع تفاصيل المحاولات")
+    for name, fn, ok_cfg in (("hf", _call_hf, bool(_hf_cfg()[1]) and mode in ("auto", "hf")), ("openai", _call_openai, all(_gen_cfg()) and mode in ("auto", "openai"))):
+        if not ok_cfg:
+            continue
+        t0 = time.time()
+        try:
+            fn("ما هو DKIM؟", [{"text": "DKIM: توقيع رقمي على الرسالة يثبت أنها لم تتغير ومن دومين معين.", "title": "اختبار", "src": "selftest"}])
+            out[name] = {"ok": True, "ms": int((time.time() - t0) * 1000)}
+            if not out["ok"]:
+                out.update(ok=True, model=name, latency_ms=out[name]["ms"], error=None)
+        except Exception as e:
+            out[name] = {"ok": False, "ms": int((time.time() - t0) * 1000), "error": str(e) if str(e).startswith("http") else type(e).__name__}
+    out["elapsed_ms"] = int((time.time() - t_start) * 1000)
     return out
 
 

@@ -13,5 +13,5 @@
 <div class="loading" id="loading"><div class="spin"></div><span>نموذج الرابط ← تقليد الدومين ← محتوى الصفحة ← البنية التحتية ← مصادر التهديد ← VirusTotal</span><div class="scanbar"><i></i></div></div>
 <p class="small muted mt-s">يتم تحميل الصفحة كنص فقط (لا يُنفَّذ JavaScript) مع منع العناوين الداخلية في كل تحويل — آمن على جهاز المحلل.</p>
 </div>
-<div class="card mt"><h3>{{ icon('clock') }}آخر الفحوصات</h3>{{ scan_rows(recent) }}</div>
+<div class="card mt"><h3>{{ icon('clock') }}آخر الفحوصات</h3>{{ scan_rows(recent, 'url_detail') }}</div>
 {% endblock %}

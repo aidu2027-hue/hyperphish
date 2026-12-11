@@ -1,8 +1,9 @@
-{% extends "base.html" %}{% from "_m.html" import verdict, icon, sev, empty %}
+{% extends "base.html" %}{% from "_m.html" import verdict, icon, sev, empty, gauge, levelbar %}
 {% block title %}تحليل الرابط #{{ s.id }}{% endblock %}{% block heading %}نتيجة تحليل الرابط #{{ s.id }}{% endblock %}
 {% block body %}
 {% set lv = V.level %}{% set col = {'Safe':'var(--good)','Unknown':'var(--unk)','Suspicious':'var(--warn, #d97706)','Dangerous':'var(--bad)'}[lv] %}
-<div class="card" style="border-inline-start:6px solid {{ col }}"><div class="hero">
+<div class="card"><div class="hero">
+  {{ gauge(V.score, lv) }}
   <div class="info">
     <div class="row">{{ verdict(lv) }}<span class="chip">تحليل الرابط فقط</span>{% if s.source=='qr' %}<span class="chip">{{ icon('qr') }} وصل عبر QR</span>{% endif %}</div>
     <div class="host mt-s">{{ s.host }}</div>
@@ -15,11 +16,8 @@
     <a class="btn ghost" href="{{ url_for('pages.analyst', scan=s.id) }}">{{ icon('spark') }}اسأل المساعد</a>
   </div>
 </div>
-<p class="small muted mt-s">مستوى الخطورة (من تحليل الرابط وحده):</p>
-<div style="display:flex;gap:4px;direction:rtl">
- {% for k,name,c in [('Safe','آمن','var(--good)'),('Unknown','أدلة غير كافية','var(--unk)'),('Suspicious','مشبوه','var(--warn, #d97706)'),('Dangerous','خطير','var(--bad)')] %}
- <div style="flex:1;text-align:center;padding:8px 4px;border-radius:8px;font-size:.85rem;background:{{ c if k==lv else 'transparent' }};color:{{ '#fff' if k==lv else 'inherit' }};border:1px solid {{ c }};opacity:{{ 1 if k==lv else 0.5 }}">{{ name }}</div>{% endfor %}
-</div></div>
+{{ levelbar(lv) }}
+<p class="small muted mt-s">الرقم في المؤشر هو درجة الخطورة (0–100) من تحليل الرابط وحده؛ احتمال التصيد يظهر أدناه كتقدير نموذج.</p></div>
 
 <div class="grid g2 mt">
  <div class="card"><h3>{{ icon('cpu') }}احتمال التصيد (تقدير النموذج)</h3>

@@ -58,3 +58,14 @@ class Stacker(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GaugeBands(unittest.TestCase):
+    def test_score_stays_inside_verdict_band(self):
+        from hyper.services import url_view as U
+        self.assertGreaterEqual(U.gauge_score("Dangerous", 0.5), 75); self.assertLessEqual(U.gauge_score("Safe", 0.9), 29)
+        g = U.content_gauge({"status": "unavailable"}); self.assertEqual(g["level"], "Unknown")
+        g = U.content_gauge({"status": "ok", "score": 70, "evidence": [], "page_only": {"prob_phishing": 0.2, "decision": "legit"}})
+        self.assertEqual(g["level"], "Dangerous")               # strong rule evidence is not hidden by a low model score
+        self.assertEqual(U.qr_gauge({"evidence": [{"severity": "high"}], "urls": []})["level"], "Dangerous")
+        self.assertEqual(U.qr_gauge({"evidence": [], "urls": ["http://x"]})["level"], "Unknown")

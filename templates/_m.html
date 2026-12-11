@@ -9,9 +9,15 @@
 {% endmacro %}
 {% macro gauge(score, v) %}<div class="gauge {{ v }}" data-v="{{ score }}"><svg viewBox="0 0 150 150"><circle class="trk" cx="75" cy="75" r="62"/><circle class="val" cx="75" cy="75" r="62"/></svg>
 <div class="num"><div><b data-count="{{ score }}">{{ score }}</b><span>درجة الخطورة</span></div></div></div>{% endmacro %}
-{% macro scan_rows(rows) %}
+{% macro scan_rows(rows, to='scan_detail') %}
 <div class="tbl"><table><tr><th>#</th><th>الوقت (UTC)</th><th>الرابط</th><th>الحكم</th><th>الدرجة</th></tr>
-{% for r in rows %}<tr><td><a href="{{ url_for('pages.scan_detail', scan_id=r.id) }}">{{ r.id }}</a></td><td class="small muted">{{ r.created_at }}</td>
-<td><a class="mono trunc" href="{{ url_for('pages.scan_detail', scan_id=r.id) }}">{{ r.url }}</a></td><td>{{ verdict(r.verdict) }}</td><td>{{ r.score }}</td></tr>
+{% for r in rows %}<tr><td><a href="{{ url_for('pages.' ~ to, scan_id=r.id) }}">{{ r.id }}</a></td><td class="small muted">{{ r.created_at }}</td>
+<td><a class="mono trunc" href="{{ url_for('pages.' ~ to, scan_id=r.id) }}">{{ r.url }}</a></td><td>{{ verdict(r.verdict) }}</td><td>{{ r.score }}</td></tr>
 {% else %}<tr><td colspan="5">{{ empty('لا توجد فحوصات بعد.') }}</td></tr>{% endfor %}</table></div>
 {% endmacro %}
+
+{% macro levelbar(lv) %}<p class="small muted mt-s">مستوى الخطورة:</p>
+<div style="display:flex;gap:4px;direction:rtl">
+ {% for k,name,c in [('Safe','آمن','var(--good)'),('Unknown','أدلة غير كافية','var(--unk)'),('Suspicious','مشبوه','var(--warn)'),('Dangerous','خطير','var(--bad)')] %}
+ <div style="flex:1;text-align:center;padding:8px 4px;border-radius:8px;font-size:.85rem;background:{{ c if k==lv else 'transparent' }};color:{{ '#fff' if k==lv else 'inherit' }};border:1px solid {{ c }};opacity:{{ 1 if k==lv else 0.5 }}">{{ name }}</div>{% endfor %}
+</div>{% endmacro %}

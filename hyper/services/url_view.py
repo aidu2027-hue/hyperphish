@@ -78,7 +78,50 @@ def build(s):
               ("المسجِّل", who.get("registrar") or "—"), ("شهادة TLS", tls.get("issuer") or ("غير متاح" if tls.get("status") != "ok" else "—")),
               ("مصادر التهديد", "مُدرج" if intel.get("hits") else "غير مُدرج")]
     chain = (((L.get("content") or {}).get("facts") or {}).get("redirect_chain")) or []
-    return {"level": level, "label": LEVELS[level][0], "recommendation": LEVELS[level][1], "prob": p, "summary": summary,
+    return {"level": level, "score": gauge_score(level, p if u.get("status") == "ok" else None), "label": LEVELS[level][0], "recommendation": LEVELS[level][1], "prob": p, "summary": summary,
             "evidence": ev, "anatomy": anatomy(s["url"], s.get("reg_domain")), "domain": domain, "redirects": chain,
             "factors": [f for f in (u.get("top_factors") or [])][:8], "model": u.get("model_version"), "model_ok": u.get("status") == "ok",
             "step": {"Safe": 1, "Unknown": 2, "Suspicious": 3, "Dangerous": 4}[level]}
+
+
+RANGES = {"Safe": (0, 29), "Unknown": (30, 49), "Suspicious": (50, 74), "Dangerous": (75, 100)}
+
+
+def gauge_score(level, prob=None, fallback=None):
+    """0-100 risk number for the gauge, always inside the band of the final verdict so the dial and the label never disagree."""
+    lo, hi = RANGES[level]
+    base = round(prob * 100) if prob is not None else (fallback if fallback is not None else (lo + hi) // 2)
+    return max(lo, min(hi, base))
+
+
+def content_gauge(c):
+    """Verdict level + score for the PAGE CONTENT result only (content-only model + rule evidence; no URL/domain information)."""
+    if (c or {}).get("status") != "ok":
+        return {"level": "Unknown", "score": gauge_score("Unknown"), "label": LEVELS["Unknown"][0], "prob": None}
+    po, rules = c.get("page_only"), c.get("score") or 0
+    prob = po["prob_phishing"] if po else (c.get("model") or {}).get("prob_phishing")
+    dec = po["decision"] if po else None
+    crit = any(e.get("severity") == "critical" for e in c.get("evidence") or [])
+    if crit or rules >= 60 or dec == "phishing":
+        level = "Dangerous" if (crit or rules >= 60 or (prob or 0) >= 0.7) else "Suspicious"
+    elif rules >= 30 or (dec is None and (prob or 0) >= 0.5):
+        level = "Suspicious"
+    elif dec == "legit" or (dec is None and prob is not None and prob < 0.3 and rules < 30):
+        level = "Safe"
+    else:
+        level = "Unknown"
+    return {"level": level, "score": gauge_score(level, prob, rules), "label": LEVELS[level][0], "prob": prob}
+
+
+def qr_gauge(analysis):
+    """Level for a decoded QR payload from its own evidence (before / without scanning the link inside)."""
+    sev = {e.get("severity") for e in (analysis or {}).get("evidence") or []}
+    if sev & {"critical", "high"}:
+        level = "Dangerous"
+    elif "medium" in sev:
+        level = "Suspicious"
+    elif (analysis or {}).get("urls"):
+        level = "Unknown"          # a link inside the code has not been scanned yet
+    else:
+        level = "Safe"
+    return {"level": level, "score": gauge_score(level), "label": LEVELS[level][0]}

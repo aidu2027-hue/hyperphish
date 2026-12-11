@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% from "_m.html" import verdict, status, icon, empty %}
+{% extends "base.html" %}{% from "_m.html" import verdict, status, icon, empty, gauge, levelbar %}
 {% block title %}تحليل QR{% endblock %}{% block heading %}تحليل رموز QR (Quishing){% endblock %}
 {% block body %}
 <div class="grid g3">
@@ -19,7 +19,7 @@
 {% elif res.error %}<div class="ev medium"><span class="t">تعذّر قراءة الصورة ({{ res.error }}).</span></div>
 {% elif not res.codes %}<div class="ev low"><span class="t">لم يُعثر على رمز QR أو باركود في «{{ res.filename }}» ({{ res.width }}×{{ res.height }}). جرّب صورة أوضح أو اقتصّ الرمز.</span></div>
 {% else %}<p class="small">«{{ res.filename }}» — {{ res.width }}×{{ res.height }} — عدد الرموز: <b>{{ res.codes|length }}</b></p>
-{% for c in res.codes %}<div class="card mt-s"><p class="small"><span class="chip">{{ c.analysis.kind_ar }}</span> <span class="muted">{{ c.format }}</span></p>
+{% for c in res.codes %}<div class="card mt-s"><div class="hero">{{ gauge(c.gauge.score, c.gauge.level) }}<div class="info">{{ verdict(c.gauge.level) }}{{ levelbar(c.gauge.level) }}{% if c.gauge.level == 'Unknown' %}<p class="small muted">الرابط داخل الرمز لم يُفحص بعد؛ افحصه بالزر أدناه للحصول على حكم.</p>{% endif %}</div></div><p class="small"><span class="chip">{{ c.analysis.kind_ar }}</span> <span class="muted">{{ c.format }}</span></p>
 <p class="mono" dir="ltr" style="word-break:break-all">{{ c.text }}</p>
 {% for e in c.analysis.evidence %}<div class="ev {{ e.severity }}"><span class="t">{{ e.description }}</span></div>{% endfor %}
 {% for u in c.analysis.urls %}<form method="post" action="{{ url_for('pages.scan') }}" onsubmit="busy(this)" class="row mt-s"><input type="hidden" name="source" value="qr"><input type="hidden" name="full" value="1"><input type="hidden" name="infra" value="1"><input type="hidden" name="vt" value="1"><input type="hidden" name="url" value="{{ u }}"><button class="btn">{{ icon('search') }}افحص الرابط: <span class="mono small trunc" style="max-width:260px">{{ u }}</span></button></form>{% endfor %}
@@ -29,7 +29,7 @@
 <p class="small muted">Quishing: رموز QR في رسائل البريد والملصقات تُستخدم لتجاوز فلاتر الروابط ونقل الضحية للهاتف.</p></div>
 </div>
 <div class="card mt"><h3>{{ icon('clock') }}روابط وصلت عبر QR</h3><div class="tbl"><table><tr><th>#</th><th>الوقت</th><th>الرابط</th><th>الحكم</th><th>الدرجة</th></tr>
-{% for r in rows %}<tr><td><a href="{{ url_for('pages.scan_detail', scan_id=r.id) }}">{{ r.id }}</a></td><td class="small muted">{{ r.created_at }}</td><td class="mono"><span class="trunc">{{ r.url }}</span></td><td>{{ verdict(r.verdict) }}</td><td>{{ r.score }}</td></tr>
+{% for r in rows %}<tr><td><a href="{{ url_for('pages.url_detail', scan_id=r.id) }}">{{ r.id }}</a></td><td class="small muted">{{ r.created_at }}</td><td class="mono"><span class="trunc">{{ r.url }}</span></td><td>{{ verdict(r.verdict) }}</td><td>{{ r.score }}</td></tr>
 {% else %}<tr><td colspan="5">{{ empty('لا يوجد بعد.', 'qr') }}</td></tr>{% endfor %}</table></div></div>
 {% endblock %}
 {% block scripts %}

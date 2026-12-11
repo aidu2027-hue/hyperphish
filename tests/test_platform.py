@@ -108,6 +108,7 @@ class PlatformTests(unittest.TestCase):
         up = self.c.get(f"/url/{sid}").get_data(as_text=True)
         for needle in ("تحليل الرابط فقط", "احتمال التصيد", "ماذا تفعل", "الأدلة المرصودة", "شكل الرابط", "تحليل الدومين"):
             self.assertIn(needle, up)
+        self.assertIn('class="gauge', up)                              # visual risk dial restored on the URL result page
         self.assertNotIn("Telegram", up)                              # page-content evidence stays out of the URL result
         page = self.c.get(f"/scan/{sid}").get_data(as_text=True)
         self.assertIn("Telegram", page)
@@ -123,6 +124,7 @@ class PlatformTests(unittest.TestCase):
         self.assertRegex(loc, r"/content/\d+$")                   # NOT /scan/<id>
         page = self.c.get(loc).get_data(as_text=True)
         self.assertIn("محتوى الصفحة فقط", page)
+        self.assertIn('class="gauge', page)
         self.assertIn("الأدلة وسبب كل مؤشر", page)
         sid = int(loc.rsplit("/", 1)[1])
         from hyper import db
