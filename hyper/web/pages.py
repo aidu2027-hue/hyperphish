@@ -266,10 +266,26 @@ def scan_to_incident(scan_id):
 
 
 # ------------------------------------------------------------------ layers
-@bp.route("/content")
+@bp.route("/content", methods=["GET", "POST"])
 def content():
+    if request.method == "POST":                     # page-content analysis has its OWN result page (not the URL-analysis page)
+        if not _quota():
+            return redirect(url_for("pages.content"))
+        try:
+            rec = scanner.scan(request.form.get("url", ""), source="content", with_vt=False, with_infra=False)
+            db.audit(_u(), "تحليل محتوى صفحة", rec["url"])
+        except ValueError as e:
+            flash(str(e), "error")
+            return redirect(url_for("pages.content"))
+        return redirect(url_for("pages.content_detail", scan_id=rec["id"]))
     rows = db.query("SELECT id,created_at,url,verdict,score,layers FROM scans ORDER BY id DESC LIMIT ?", (_page(),))
     return render_template("content.html", active="content", rows=rows)
+
+
+@bp.route("/content/<int:scan_id>")
+def content_detail(scan_id):
+    s = db.get_scan(scan_id) or abort(404)
+    return render_template("content_detail.html", active="content", s=s, L=s["layers"], c=(s["layers"].get("content") or {}))
 
 
 @bp.route("/visual")

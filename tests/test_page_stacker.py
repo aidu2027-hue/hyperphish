@@ -31,6 +31,14 @@ class Stacker(unittest.TestCase):
         self.assertIsNone(CM.stack(None, .5, feats)); self.assertIsNone(CM.stack(.5, None, feats))
         self.assertIsNone(CM.stack(.5, .5, None)); self.assertIsNone(CM.stack(.5, .5, {"a": 1}))
 
+    def test_content_only_parity_and_no_url_inputs(self):
+        d = json.load(open(os.path.join(CM.STACK_DIR, "stacker_content_only.json")))
+        self.assertFalse([n for n in d["names"] if "url" in n])
+        for s in d["parity"]:
+            x = s["x"]; r = CM.stack_content(1 / (1 + math.exp(-x[0])), dict(zip(PF.FEATURES, x[1:])))
+            self.assertAlmostEqual(r["prob_phishing"], s["p"], places=3)
+        self.assertIsNone(CM.stack_content(None, {})); self.assertIsNone(CM.stack_content(.5, None))
+
     def test_thresholds_are_ordered(self):
         d = json.load(open(ST)); self.assertLess(d["legit_if_p_below"], d["phishing_if_p_at_least"])
 

@@ -1,6 +1,6 @@
 {
  "model_version": "page-stacker-v1",
- "trained_utc": "2026-12-11 20:58 UTC",
+ "trained_utc": "2026-12-11 21:37 UTC",
  "C": 0.05,
  "data": {
   "pages": 955,
@@ -136,6 +136,22 @@
    "phishing_called_phishing": 0.5714,
    "phishing_called_legit": 0.1122,
    "unknown_share": 0.1518
+  },
+  "content_only": {
+   "roc_auc": 0.9649,
+   "pr_auc": 0.8235,
+   "recall_at_fpr_1pct": 0.541,
+   "recall_at_fpr_2pct": 0.643,
+   "recall_at_fpr_3pct": 0.653,
+   "recall_at_fpr_5pct": 0.776,
+   "operating_point": {
+    "phishing_if_p_at_least": 0.4144,
+    "legit_if_p_below": 0.1027,
+    "legit_called_phishing": 0.021,
+    "phishing_called_phishing": 0.6429,
+    "phishing_called_legit": 0.051,
+    "unknown_share": 0.1089
+   }
   }
  },
  "limits": [

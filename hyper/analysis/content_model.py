@@ -275,3 +275,29 @@ def stack(p_url, p_content, feats_v2, visual_mismatch=0):
             "alpha": None, "method": "page-stacker-v1",
             "contributions": {"url": round(float(x[0] * w[0]), 3), "content": round(float(x[1] * w[1] + x[2] * w[2]), 3),
                               "interaction": 0.0, "page_features": round(page_part, 3), "visual": 0.0}}
+
+
+def stack_content(p_content, feats_v2):
+    """Page-CONTENT-only verdict: content-v1 score + the 51 page features, with NO URL/domain information at all.
+    Used by the page-content analyser so that it is independent of URL analysis. Returns None if unavailable."""
+    if "c" not in _S:
+        try:
+            with open(os.path.join(STACK_DIR, "stacker_content_only.json"), encoding="utf-8") as f:
+                _S["c"] = json.load(f)
+        except Exception:
+            _S["c"] = None
+    m = _S["c"]
+    if not m or p_content is None or not feats_v2:
+        return None
+    try:
+        v2 = [float(feats_v2[k]) for k in m["names"][1:]]
+    except Exception:
+        return None
+    x = (np.array([_logit(p_content)] + v2) - np.array(m["mean"])) / np.array(m["scale"])
+    w = np.array(m["coef"])
+    p = float(1 / (1 + np.exp(-(x @ w + m["intercept"]))))
+    decision = "phishing" if p >= m["phishing_if_p_at_least"] else "legit" if p < m["legit_if_p_below"] else "unknown"
+    contrib = sorted(zip(m["names"], (x * w).tolist()), key=lambda t: -abs(t[1]))[:6]
+    return {"prob_phishing": round(p, 4), "decision": decision, "method": "page-content-stacker-v1",
+            "phishing_if_p_at_least": m["phishing_if_p_at_least"], "legit_if_p_below": m["legit_if_p_below"],
+            "top_contributions": [{"name": n, "effect": round(v, 3)} for n, v in contrib]}

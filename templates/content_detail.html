@@ -1,0 +1,52 @@
+{% extends "base.html" %}{% from "_m.html" import verdict, status, icon, empty %}
+{% block title %}تحليل محتوى #{{ s.id }}{% endblock %}{% block heading %}تحليل محتوى الصفحة #{{ s.id }}{% endblock %}
+{% block body %}
+{% set f = c.get('facts', {}) %}{% set po = c.get('page_only') %}{% set m = c.get('model') or {} %}
+<div class="card"><h3>{{ icon('code') }}الصفحة المفحوصة</h3>
+<p class="mono small" style="word-break:break-all">{{ s.url }}</p>
+<p class="small muted">هذه النتيجة تخص <b>محتوى الصفحة فقط</b> (HTML والنماذج والسكربتات والنص). لا تستخدم اسم الدومين ولا نتيجة تحليل الرابط. <a href="{{ url_for('pages.scan_detail', scan_id=s.id) }}">عرض التحليل الكامل متعدد الطبقات</a> · <a href="{{ url_for('pages.content') }}">تحليل صفحة أخرى</a></p></div>
+
+{% if c.status != 'ok' %}
+<div class="card mt"><h3>{{ icon('alert') }}لا يمكن تحليل المحتوى</h3>
+<p>{{ c.reason or c.verdict }}</p><p class="small muted">لا يُصدَر حكم عن محتوى لم يُحمَّل؛ جرّب رابطًا آخر أو أعد المحاولة لاحقًا. تحليل الرابط وحده متاح من الزر أعلاه.</p></div>
+{% else %}
+<div class="grid g3 mt">
+<div class="card"><h3>{{ icon('target') }}حكم المحتوى {{ status('model') }}</h3>
+{% if po %}
+  <div class="row"><span>القرار</span><b class="end">{{ {'phishing':'محتوى تصيّد محتمل','legit':'محتوى يبدو سليمًا','unknown':'غير محسوم'}[po.decision] }}</b></div>
+  <div class="row small"><span>احتمال التصيد</span><b class="end">{{ po.prob_phishing|pct }}</b></div>
+  <div class="bar mt-s mb"><i style="width:{{ (po.prob_phishing*100)|round }}%"></i></div>
+  <p class="small muted">عتبة التصيد {{ po.phishing_if_p_at_least|pct }} · عتبة السلامة {{ po.legit_if_p_below|pct }}. في التقييم على 955 صفحة (مقسّمة حسب الدومين): AUC ‏0.965، ويكشف نحو 64% من صفحات التصيد عند 2% إنذار كاذب. العينة صغيرة فالأرقام تقديرية.</p>
+{% elif m.prob_phishing is defined %}
+  <div class="row small"><span>نموذج المحتوى ({{ m.model_version }})</span><b class="end">{{ m.prob_phishing|pct }}</b></div>
+  <p class="small muted">المُجمِّع الكامل غير متاح لهذه الصفحة؛ يُعرض نموذج المحتوى الأساسي فقط.</p>
+{% else %}<p class="muted">نموذج المحتوى غير متاح؛ الحكم من قواعد الأدلة فقط ({{ c.verdict }}، {{ c.score }} نقطة).</p>{% endif %}
+{% if (f.text_chars or 0) < 150 %}<p class="small" style="color:var(--bad)">النص الظاهر في الصفحة قليل جدًا ({{ f.text_chars or 0 }} حرف)؛ الحكم أقل موثوقية. قد تكون الصفحة معتمدة على JavaScript أو فارغة.</p>{% endif %}
+<p class="small muted">أدلة القواعد: {{ c.verdict }} ({{ c.score }} نقطة).</p></div>
+
+<div class="card"><h3>{{ icon('layers') }}ماذا رصدنا في الصفحة</h3>
+<dl class="kv small"><dt>العنوان</dt><dd>{{ f.title or '—' }}</dd><dt>الرابط النهائي</dt><dd class="mono" style="word-break:break-all">{{ f.final_url }}</dd>
+<dt>تحويلات</dt><dd>{{ f.redirects }}</dd><dt>نماذج / كلمات مرور</dt><dd>{{ f.forms }} / {{ f.password_fields }}</dd>
+<dt>دخول لموقع خارجي</dt><dd>{{ f.external_login_forms }}</dd><dt>بطاقة / OTP</dt><dd>{{ f.card_fields }} / {{ f.otp_fields }}</dd>
+<dt>iframe (مخفي)</dt><dd>{{ f.iframes }} ({{ f.hidden_iframes }})</dd><dt>سكربتات (خارجية)</dt><dd>{{ f.scripts }} ({{ f.external_scripts }})</dd>
+<dt>روابط (نسبة خارجية)</dt><dd>{{ f.links }} ({{ ((f.external_link_ratio or 0)*100)|round|int }}%)</dd><dt>علامات تجارية</dt><dd>{{ (f.brands_on_page or [])|join('، ') or '—' }}</dd></dl></div>
+
+<div class="card"><h3>{{ icon('radar') }}هدف الصفحة (النية)</h3>
+{% set il = (L.intent or {}).get('labels') %}
+{% if il %}{% for l in il %}<p class="small"><b>{{ l.name }}</b>{% if l.why %}<br><span class="muted">{{ l.why|join('، ') }}</span>{% endif %}</p>{% endfor %}
+{% else %}<p class="small muted">{{ (L.intent or {}).get('note') or 'لم تُرصد نية هجوم واضحة.' }}</p>{% endif %}
+<p class="small muted">{{ (L.intent or {}).get('method') }}</p></div>
+</div>
+
+<div class="card mt"><h3>{{ icon('alert') }}الأدلة وسبب كل مؤشر</h3>
+{% if c.evidence %}<div class="tbl"><table><tr><th>الخطورة</th><th>المؤشر</th><th>السبب</th></tr>
+{% for e in c.evidence %}<tr><td><span class="badge sev-{{ e.severity|capitalize }}">{{ e.severity|ar }}</span></td><td class="mono small">{{ e.type }}</td><td>{{ e.description }}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">لم تُرصد مؤشرات مشبوهة في الصفحة (نماذج خارجية، تسريب بيانات، iframe مخفي، JavaScript مموّه، انتحال علامة…).</p>{% endif %}</div>
+
+{% if po and po.top_contributions or m.shap %}
+<div class="card mt"><h3>{{ icon('layers') }}لماذا أعطى النموذج هذه الدرجة</h3><div class="grid g2">
+{% if po %}<div><p class="small muted">أقوى العوامل في المُجمِّع (log-odds)</p>{% for x in po.top_contributions %}<div class="row small"><span class="mono">{{ x.name }}</span><span class="end mono" style="color:{{ 'var(--bad)' if x.effect > 0 else 'var(--good)' }}">{{ '%+.2f'|format(x.effect) }}</span></div>{% endfor %}</div>{% endif %}
+{% if m.shap %}<div><p class="small muted">قيم SHAP لنموذج المحتوى الأساسي</p>{% for x in m.shap %}<div class="row small"><span>{{ x.name }} = {{ x.value|int }}</span><span class="end mono" style="color:{{ 'var(--bad)' if x.shap > 0 else 'var(--good)' }}">{{ '%+.2f'|format(x.shap) }}</span></div>{% endfor %}</div>{% endif %}
+</div></div>{% endif %}
+{% endif %}
+{% endblock %}

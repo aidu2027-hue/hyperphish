@@ -80,6 +80,8 @@ def scan(raw_url, source="manual", with_vt=True, with_infra=True):
     p_url = layers["url"].get("prob_phishing") if layers["url"].get("status") == "ok" else None
     layers["fusion"] = None
     pf = layers["content"].pop("page_feats_v2", None)       # bulky; only needed here
+    if "prob_phishing" in cm and pf:
+        layers["content"]["page_only"] = content_model.stack_content(cm.get("prob_phishing"), pf)    # no URL information
     if "prob_phishing" in cm:
         layers["fusion"] = (content_model.stack(p_url, cm.get("prob_phishing"), pf, vis_flag) if pf else None) \
             or content_model.fuse(p_url, cm.get("prob_phishing"), vis_flag)

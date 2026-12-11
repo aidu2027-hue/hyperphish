@@ -86,6 +86,10 @@ def oof_predict(X, y, groups, repeats=REPEATS):
     return oof
 
 
+def leg_scores(p, y):
+    return np.sort(p[y == 0])
+
+
 def rec_at(y, p, fpr):
     f, t, _ = roc_curve(y, p); return float(t[np.searchsorted(f, fpr, side="right") - 1])
 
@@ -166,6 +170,25 @@ def main():
                "phishing_if_p_at_least": t_hi, "legit_if_p_below": t_lo,
                "parity": [{"x": X[i].tolist(), "p": float(m.predict_proba(sc.tf(X[i:i + 1]))[0, 1])} for i in (0, 400, 900)]},
               open(os.path.join(OUT, "stacker.json"), "w"), indent=1)
+    # ---- content-only variant: NO URL score at all, so the "page content" verdict is independent of URL analysis
+    Xc = design(pu, pc, v2, ("content", "v2")); oofc = oof_predict(Xc, y, groups)
+    res["content_only"] = summary(y, oofc)
+    c_hi = float(np.quantile(leg_scores(oofc, y), 0.98)); c_lo = min(float(np.quantile(oofc[y == 1], 0.05)), c_hi)
+    cdec = np.where(oofc >= c_hi, "phishing", np.where(oofc < c_lo, "legit", "unknown"))
+    res["content_only"]["operating_point"] = {"phishing_if_p_at_least": round(c_hi, 4), "legit_if_p_below": round(c_lo, 4),
+        "legit_called_phishing": round(float(((cdec == "phishing") & (y == 0)).sum() / (y == 0).sum()), 4),
+        "phishing_called_phishing": round(float(((cdec == "phishing") & (y == 1)).sum() / (y == 1).sum()), 4),
+        "phishing_called_legit": round(float(((cdec == "legit") & (y == 1)).sum() / (y == 1).sum()), 4),
+        "unknown_share": round(float((cdec == "unknown").mean()), 4)}
+    if res["content_only"]["roc_auc"] >= 0.95 and res["content_only"]["recall_at_fpr_2pct"] >= 0.55:
+        scc, mc = fit_lr(Xc, y)
+        json.dump({"names": ["logit_content_v1"] + list(PF.FEATURES), "mean": scc.m.tolist(), "scale": scc.s.tolist(), "coef": mc.coef_[0].tolist(),
+                   "intercept": float(mc.intercept_[0]), "phishing_if_p_at_least": c_hi, "legit_if_p_below": c_lo,
+                   "parity": [{"x": Xc[i].tolist(), "p": float(mc.predict_proba(scc.tf(Xc[i:i + 1]))[0, 1])} for i in (0, 400, 900)]},
+                  open(os.path.join(OUT, "stacker_content_only.json"), "w"), indent=1)
+        print("content-only variant: PASS", res["content_only"]["roc_auc"], res["content_only"]["recall_at_fpr_2pct"])
+    else:
+        print("content-only variant: FAIL (not exported)")
     json.dump({"model_version": "page-stacker-v1", "trained_utc": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()), "C": C,
                "data": {"pages": int(len(y)), "legit": int((y == 0).sum()), "phishing": int((y == 1).sum()), "domains": int(len(set(groups))),
                         "source": "pages fetched live Dec 2026 (legit: sitemaps/GitHub homepages/hosted/login pages; phishing: public feeds), not used by content-v1",

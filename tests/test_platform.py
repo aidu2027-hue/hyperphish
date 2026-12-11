@@ -111,6 +111,20 @@ class PlatformTests(unittest.TestCase):
         self.assertNotIn("page_feats_v2", s["layers"]["content"])
         self.assertIn("مجمِّع الصفحة", page)
 
+    def test_02b_content_analysis_has_its_own_page(self):
+        r = self.c.post("/content", data={"url": "http://paypal-account-verify.example-login.xyz/webscr"})
+        self.assertEqual(r.status_code, 302)
+        loc = r.headers["Location"]
+        self.assertRegex(loc, r"/content/\d+$")                   # NOT /scan/<id>
+        page = self.c.get(loc).get_data(as_text=True)
+        self.assertIn("محتوى الصفحة فقط", page)
+        self.assertIn("الأدلة وسبب كل مؤشر", page)
+        sid = int(loc.rsplit("/", 1)[1])
+        from hyper import db
+        po = db.get_scan(sid)["layers"]["content"].get("page_only")
+        self.assertTrue(po and po["decision"] in ("phishing", "legit", "unknown"))
+        self.assertEqual(self.c.get("/content").status_code, 200)
+
     def test_03_safe_trusted_scan(self):
         r = self.c.post("/api/v1/scan", json={"url": "https://accounts.google.com/signin"}, headers=self.key)
         self.assertEqual(r.status_code, 201)

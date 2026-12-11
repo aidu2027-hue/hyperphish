@@ -9,12 +9,12 @@
 <div class="card"><h3>{{ icon('lock') }}الأمان والعزل</h3><dl class="kv small"><dt>تنفيذ JS</dt><dd>لا</dd><dt>متصفح المحلل</dt><dd>لا يُستخدم</dd><dt>العناوين الداخلية</dt><dd>محظورة في كل تحويل</dd><dt>حجم أقصى</dt><dd>3 MB · 6 تحويلات</dd></dl></div>
 </div>
 <div class="card mt"><h3>{{ icon('search') }}حلِّل صفحة الآن</h3>
-<form method="post" action="{{ url_for('pages.scan') }}" class="row"><input name="url" type="text" dir="ltr" placeholder="https://example.com/login" style="flex:1;min-width:240px" required><button class="btn" type="submit">افحص المحتوى</button></form>
-<p class="small muted mt-s">تُجلب الصفحة كنص داخل الخادم ثم تظهر هنا مع احتمال التصيد وقرار المُجمِّع. الجدول يمتلئ بعد أول فحص.</p></div>
+<form method="post" action="{{ url_for('pages.content') }}" class="row"><input name="url" type="text" dir="ltr" placeholder="https://example.com/login" style="flex:1;min-width:240px" required><button class="btn" type="submit">حلِّل المحتوى</button></form>
+<p class="small muted mt-s">تُجلب الصفحة كنص داخل الخادم ثم تفتح صفحة نتيجة خاصة بتحليل المحتوى (بدون أي اعتماد على اسم الدومين). الجدول يمتلئ بعد أول فحص.</p></div>
 <div class="card mt"><h3>{{ icon('clock') }}الصفحات التي تم تحليلها</h3><div class="tbl"><table>
 <tr><th>#</th><th>الرابط</th><th>درجة المحتوى</th><th>العنوان</th><th>كلمة مرور</th><th>دخول خارجي</th><th>بطاقة</th><th>تسريب</th><th>تحويلات</th><th>بصمة الصفحة</th><th>احتمال التصيد</th><th>الحكم</th></tr>
 {% for r in rows %}{% set c = (r.layers or {}).get('content', {}) %}{% set f = c.get('facts', {}) %}
-<tr><td><a href="{{ url_for('pages.scan_detail', scan_id=r.id) }}">{{ r.id }}</a></td><td><span class="mono trunc" style="max-width:220px">{{ r.url }}</span></td>
+<tr><td><a href="{{ url_for('pages.content_detail', scan_id=r.id) }}">{{ r.id }}</a></td><td><span class="mono trunc" style="max-width:220px">{{ r.url }}</span></td>
 <td>{% if c.status=='ok' %}<span class="badge v-{{ 'Dangerous' if c.score>=60 else 'Suspicious' if c.score>=30 else 'Safe' }}">{{ c.score }}</span>{% else %}<span class="muted small">{{ c.verdict }}</span>{% endif %}</td>
 <td class="trunc" style="max-width:180px">{{ f.title }}</td><td>{{ f.password_fields }}</td><td>{{ f.external_login_forms }}</td><td>{{ f.card_fields }}</td>
 <td>{{ (f.exfil_endpoints or [])|length }}</td><td>{{ f.redirects }}</td>
