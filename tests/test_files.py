@@ -60,3 +60,16 @@ class FileAnalysis(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IntentRules(unittest.TestCase):
+    def _a(self, title, text, url="https://x.example/"):
+        from hyper.analysis import intent
+        return {l["key"] for l in intent.analyze(url, {"evidence": []}, {"status": "ok", "facts": {"title": title}, "page_text": text})["labels"]}
+
+    def test_prize_and_download_lures(self):
+        self.assertIn("scam_other", self._a("Hadiah Shopee", "SELAMAT kepada para pemenang undian resmi"))
+        self.assertIn("malware_delivery", self._a("DLSS Extension", "Download the launcher and install it now"))
+
+    def test_plain_words_do_not_match_inside_other_words(self):
+        self.assertNotIn("banking_fraud", self._a("Bankruptcy law firm", "our lawyers handle bankruptcy cases"))

@@ -323,12 +323,52 @@ def _prompt(question, passages):
     return f"{body}\n\nالسؤال: {_mask(question)}"
 
 
+_MODEL_CACHE = {}
+_PREF = ("gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash-lite", "gemini-1.5-flash")
+_BASE = "https://generativelanguage.googleapis.com/v1beta"
+
+
+def _list_models():
+    """Models this key can call with generateContent (names only, no key material)."""
+    r = requests.get(f"{_BASE}/models", params={"pageSize": 200}, timeout=LLM_TIMEOUT, headers={"x-goog-api-key": _gemini_key()})
+    if r.status_code != 200:
+        raise RuntimeError(f"gemini http {r.status_code} (list models)")
+    return [m["name"].split("/", 1)[-1] for m in r.json().get("models", []) if "generateContent" in (m.get("supportedGenerationMethods") or [])]
+
+
+def _pick_model(available):
+    want = os.environ.get("GEMINI_MODEL", "").strip()
+    if want and want in available:
+        return want
+    for m in _PREF:
+        if m in available:
+            return m
+    flash = sorted(m for m in available if "flash" in m and "preview" not in m and "image" not in m and "tts" not in m)
+    return flash[0] if flash else (available[0] if available else None)
+
+
+def _post_gemini(model, question, passages):
+    cfg = {"temperature": 0.1, "maxOutputTokens": 600}
+    if "2.5" in model and "pro" not in model:
+        cfg["thinkingConfig"] = {"thinkingBudget": 0}        # otherwise thinking tokens can eat the whole output budget
+    return requests.post(GEMINI_URL.format(model=model), timeout=LLM_TIMEOUT,
+                         headers={"x-goog-api-key": _gemini_key(), "Content-Type": "application/json"},
+                         json={"systemInstruction": {"parts": [{"text": SYSTEM}]},
+                               "contents": [{"role": "user", "parts": [{"text": _prompt(question, passages)}]}],
+                               "generationConfig": cfg})
+
+
 def _call_gemini(question, passages):
-    r = requests.post(GEMINI_URL.format(model=GEMINI_MODEL), timeout=LLM_TIMEOUT,
-                      headers={"x-goog-api-key": _gemini_key(), "Content-Type": "application/json"},
-                      json={"systemInstruction": {"parts": [{"text": SYSTEM}]},
-                            "contents": [{"role": "user", "parts": [{"text": _prompt(question, passages)}]}],
-                            "generationConfig": {"temperature": 0.1, "maxOutputTokens": 600}})
+    model = _MODEL_CACHE.get("m") or GEMINI_MODEL
+    r = _post_gemini(model, question, passages)
+    if r.status_code in (400, 404) and not _MODEL_CACHE.get("resolved"):
+        # configured/default model is not available to this key: discover one that is, once, and retry
+        _MODEL_CACHE["resolved"] = True
+        picked = _pick_model(_list_models())
+        if not picked:
+            raise RuntimeError("gemini http 404 (no usable model for this key)")
+        _MODEL_CACHE["m"] = picked
+        r = _post_gemini(picked, question, passages)
     if r.status_code != 200:
         raise RuntimeError(f"gemini http {r.status_code}")
     cands = r.json().get("candidates") or []
@@ -411,7 +451,7 @@ def llm_check():
     """Admin self-test of the Gemini connection. Never returns or logs the key; reports only what is needed to fix it."""
     import time
     mode = os.environ.get("HYPER_LLM", "auto").lower()
-    out = {"model": GEMINI_MODEL, "mode": mode, "key_present": bool(_gemini_key()), "ok": False, "latency_ms": None, "error": None, "validated": None}
+    out = {"model": _MODEL_CACHE.get("m") or GEMINI_MODEL, "mode": mode, "key_present": bool(_gemini_key()), "ok": False, "latency_ms": None, "error": None, "validated": None}
     if mode not in ("auto", "gemini"):
         out["error"] = f"HYPER_LLM={mode} يمنع Gemini"
         return out
@@ -423,6 +463,7 @@ def llm_check():
     try:
         text = _call_gemini("ما هو DKIM؟", passages)
         out["latency_ms"] = int((time.time() - t0) * 1000)
+        out["model"] = _MODEL_CACHE.get("m") or GEMINI_MODEL
         out["ok"] = True
         out["validated"] = validate(text, passages, "ما هو DKIM؟")[0]      # does a real answer pass the grounding validator?
     except Exception as e:
@@ -433,6 +474,12 @@ def llm_check():
             out["error"] += " (المفتاح مرفوض أو غير مفعّل لهذه الخدمة)"
         elif "http 429" in msg:
             out["error"] += " (تجاوز الحصة)"
+        elif "http 404" in msg:
+            out["error"] += " (الموديل غير متاح لهذا المفتاح)"
+        try:                                              # names of models this key can use, to fix GEMINI_MODEL
+            out["available_models"] = _list_models()[:12]
+        except Exception:
+            pass
     return out
 
 
@@ -543,7 +590,7 @@ def ask(question, ctx=None, use_llm=True, user=""):
         except _Unavailable:
             continue
         except Exception as e:                         # network, quota, timeout, bad JSON ...
-            res["note"] = f"تعذّر {name} ({type(e).__name__})؛ عُرضت إجابة المقاطع مباشرة."
+            res["note"] = f"تعذّر {name} ({str(e) if str(e).startswith('gemini http') else type(e).__name__})؛ عُرضت إجابة المقاطع مباشرة."
             continue
         if t.strip() == "NOT_FOUND":
             continue

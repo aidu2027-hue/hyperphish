@@ -12,9 +12,18 @@ from .. import config
 MODEL = os.path.join(config.ROOT, "ml", "models", "intent", "v1", "model.json")
 _M = {}
 
-BANK_WORDS = ("bank", "chase", "citibank", "hsbc", "wells fargo", "online banking", "account number", "iban")
+BANK_WORDS = ("bank", "chase", "citibank", "hsbc", "wells fargo", "online banking", "account number", "iban", "bancolombia",
+              "internet banking", "e-banking", "mobile banking", "sign on to view", "routing number", "santander", "barclays")
 CRYPTO_WORDS = ("wallet", "seed phrase", "recovery phrase", "metamask", "binance", "coinbase", "crypto",
-                "private key")
+                "private key", "usdt", "airdrop", "ledger", "trust wallet", "phantom", "web3", "connect wallet", "walletconnect",
+                "bitcoin", "ethereum", "token claim", "staking")
+PRIZE_WORDS = ("hadiah", "pemenang", "undian", "giveaway", "you have won", "you've won", "congratulations", "lottery", "prize",
+               "claim your reward", "winner", "free gift", "jackpot", "casino", "slot", "betting", "investment plan", "guaranteed profit",
+               "tech support", "your computer is infected", "call this number")
+# software-download / "paste this command" lures (fake extensions, game cheats, launchers, ClickFix human-verification)
+MALWARE_WORDS = ("shader", "cheat", "crack", "keygen", "mod menu", "launcher", "setup.exe", ".apk", "run as administrator", "win+r",
+                 "ctrl+v", "paste the command", "press windows key", "dlss")
+HUMAN_VERIFY = ("verify you are human", "verify human", "human verification", "i'm not a robot", "i am not a robot", "complete the verification")
 DELIVERY_WORDS = ("parcel", "delivery", "shipment", "tracking", "dhl", "fedex", "usps", "aramex", "redelivery")
 MALWARE_EXT = (".exe", ".scr", ".msi", ".apk", ".iso", ".zip", ".rar", ".js", ".vbs", ".hta")
 
@@ -29,6 +38,11 @@ LABELS = {
     "scam_other": "احتيال آخر (جوائز/استثمار/دعم فني/متجر وهمي)",
     "personal_data": "سرقة بيانات شخصية",
 }
+
+
+def _has(text, words):
+    """Whole-word match for short words ('bank' must not match 'bankruptcy', 'slot' not 'slotted'); substring for longer phrases."""
+    return any((re.search(r"(?<![a-z0-9])" + re.escape(w) + r"(?![a-z0-9])", text) if len(w) <= 7 else w in text) for w in words)
 
 
 def _model():
@@ -81,13 +95,13 @@ def rules_primary(r):
     """The old keyword rules applied to a collected page row (used only to compare against the model)."""
     f = r.get("features", {})
     text = (r.get("info", {}).get("title", "") + " " + r.get("text", "")[:2000] + " " + r.get("url", "")).lower()
-    if any(w in text for w in CRYPTO_WORDS):
+    if _has(text, CRYPTO_WORDS):
         return "crypto_theft"
-    if any(w in text for w in DELIVERY_WORDS):
+    if _has(text, DELIVERY_WORDS):
         return "delivery_scam"
     if r.get("url", "").lower().split("?")[0].endswith(MALWARE_EXT):
         return "malware_delivery"
-    if any(w in text for w in BANK_WORDS) or re.search(r"card number|cvv|billing", text):
+    if _has(text, BANK_WORDS) or re.search(r"card number|cvv|billing", text):
         return "payment_theft"
     if f.get("n_password"):
         return "credential_theft"
@@ -96,7 +110,8 @@ def rules_primary(r):
 
 def analyze(url, url_layer, content):
     facts = (content or {}).get("facts", {})
-    text = " ".join([facts.get("title", ""), " ".join(facts.get("brands_on_page", [])), url.lower()]).lower()
+    page_text = (content or {}).get("page_text") or ""
+    text = " ".join([facts.get("title", ""), " ".join(facts.get("brands_on_page", [])), url.lower(), page_text[:2500]]).lower()
     found = {}
 
     def add(key, why):
@@ -108,19 +123,23 @@ def analyze(url, url_layer, content):
         add("credential_theft", "اسم علامة تجارية + كلمات دخول في الرابط")
     if facts.get("card_fields"):
         add("payment_theft", "حقول بطاقة دفع")
-    if any(w in text for w in BANK_WORDS):
+    if _has(text, BANK_WORDS):
         add("banking_fraud", "كلمات أو علامات بنكية")
-    if any(w in text for w in CRYPTO_WORDS):
+    if _has(text, CRYPTO_WORDS):
         add("crypto_theft", "كلمات محافظ / عملات رقمية")
     if facts.get("otp_fields"):
         add("otp_theft", "يطلب رمز تحقق")
-    if any(w in text for w in DELIVERY_WORDS):
+    if _has(text, DELIVERY_WORDS):
         add("delivery_scam", "كلمات طرود / شحن")
     if url.lower().split("?")[0].endswith(MALWARE_EXT):
         add("malware_delivery", "الرابط يشير إلى ملف تنفيذي أو مضغوط")
+    if _has(text, PRIZE_WORDS):
+        add("scam_other", "جوائز / ربح مضمون / كازينو / دعم فني مزيف")
+    if (_has(text, MALWARE_WORDS) and ("download" in text or "install" in text)) or \
+            (_has(text, HUMAN_VERIFY) and any(w in text for w in ("win+r", "ctrl+v", "paste", "telegram", "bot"))):
+        add("malware_delivery", "تحميل / تثبيت برنامج أو أمر يُطلب لصقه (امتداد، لعبة، تحقق بشري مزيف)")
     out = {"layer": "intent", "status": "ok", "method": "قواعد شفافة",
            "labels": [{"key": k, "name": LABELS[k], "why": v} for k, v in found.items()]}
-    page_text = (content or {}).get("page_text") or ""
     if (content or {}).get("status") == "ok" and _model():
         mp = model_predict(facts.get("title", ""), page_text, url,
                            {"password_fields": facts.get("password_fields"), "inputs": facts.get("inputs", 0),

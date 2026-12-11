@@ -2,20 +2,24 @@
 {% block title %}تحليل المحتوى{% endblock %}{% block heading %}تحليل محتوى وسلوك المواقع{% endblock %}
 {% block body %}
 <div class="grid g3">
-<div class="card span2"><h3>{{ icon('code') }}ماذا يرصد هذا التحليل؟ {{ status('proto') }}</h3>
+<div class="card span2"><h3>{{ icon('code') }}ماذا يرصد هذا التحليل؟ {{ status('model') }}</h3>
 <p class="small">تُحمَّل الصفحة كنص فقط داخل خادم المنصة (لا يُنفَّذ JavaScript ولا تُفتح في متصفح المحلل)، وتُتبع التحويلات يدويًا مع منع أي عنوان داخلي في كل خطوة، ثم تُستخرج <b>أدلة حقيقية</b>:</p>
 <div class="row small">{% for t in ['حقول كلمات المرور والبطاقات وOTP','نماذج ترسل البيانات لموقع آخر','تسريب عبر Telegram/Discord/خدمات النماذج','iframe مخفي','JavaScript مموّه','تحويل تلقائي (meta/JS)','تحويل لدومين آخر','علامة تجارية لا تملك الموقع','روابط ميتة في صفحة دخول (صفحة منسوخة)','بصمة هيكل الصفحة (Phishing Kit)'] %}<span class="chip">{{ t }}</span>{% endfor %}</div>
-<p class="small muted mt-s">الدرجة الحالية مبنية على قواعد شفافة فوق هذه الأدلة. نموذج المحتوى المدرَّب بالفريق سيحل محل الأوزان بعد تدريبه واختباره.</p></div>
+<p class="small muted mt-s">الحكم النهائي للصفحة يأتي من مُجمِّع متعلَّم يدمج درجة الرابط ودرجة نموذج المحتوى و51 خاصية من الصفحة، فوق قواعد أدلة شفافة تفسّر السبب. على 955 صفحة حقيقية اتُّحمِّلت للتقييم (مقسّمة حسب الدومين): AUC ‏0.973، ويكشف نحو 79% من صفحات التصيد عند 2% إنذار كاذب على الصفحات السليمة. العينة صغيرة (98 صفحة تصيد) فالأرقام تقديرية.</p></div>
 <div class="card"><h3>{{ icon('lock') }}الأمان والعزل</h3><dl class="kv small"><dt>تنفيذ JS</dt><dd>لا</dd><dt>متصفح المحلل</dt><dd>لا يُستخدم</dd><dt>العناوين الداخلية</dt><dd>محظورة في كل تحويل</dd><dt>حجم أقصى</dt><dd>3 MB · 6 تحويلات</dd></dl></div>
 </div>
+<div class="card mt"><h3>{{ icon('search') }}حلِّل صفحة الآن</h3>
+<form method="post" action="{{ url_for('pages.scan') }}" class="row"><input name="url" type="text" dir="ltr" placeholder="https://example.com/login" style="flex:1;min-width:240px" required><button class="btn" type="submit">افحص المحتوى</button></form>
+<p class="small muted mt-s">تُجلب الصفحة كنص داخل الخادم ثم تظهر هنا مع احتمال التصيد وقرار المُجمِّع. الجدول يمتلئ بعد أول فحص.</p></div>
 <div class="card mt"><h3>{{ icon('clock') }}الصفحات التي تم تحليلها</h3><div class="tbl"><table>
-<tr><th>#</th><th>الرابط</th><th>درجة المحتوى</th><th>العنوان</th><th>كلمة مرور</th><th>دخول خارجي</th><th>بطاقة</th><th>تسريب</th><th>تحويلات</th><th>بصمة الصفحة</th><th>الحكم</th></tr>
+<tr><th>#</th><th>الرابط</th><th>درجة المحتوى</th><th>العنوان</th><th>كلمة مرور</th><th>دخول خارجي</th><th>بطاقة</th><th>تسريب</th><th>تحويلات</th><th>بصمة الصفحة</th><th>احتمال التصيد</th><th>الحكم</th></tr>
 {% for r in rows %}{% set c = (r.layers or {}).get('content', {}) %}{% set f = c.get('facts', {}) %}
 <tr><td><a href="{{ url_for('pages.scan_detail', scan_id=r.id) }}">{{ r.id }}</a></td><td><span class="mono trunc" style="max-width:220px">{{ r.url }}</span></td>
 <td>{% if c.status=='ok' %}<span class="badge v-{{ 'Dangerous' if c.score>=60 else 'Suspicious' if c.score>=30 else 'Safe' }}">{{ c.score }}</span>{% else %}<span class="muted small">{{ c.verdict }}</span>{% endif %}</td>
 <td class="trunc" style="max-width:180px">{{ f.title }}</td><td>{{ f.password_fields }}</td><td>{{ f.external_login_forms }}</td><td>{{ f.card_fields }}</td>
 <td>{{ (f.exfil_endpoints or [])|length }}</td><td>{{ f.redirects }}</td>
 <td>{% if c.fingerprint %}<a class="mono small" href="{{ url_for('pages.hunt', fp=c.fingerprint) }}" title="ابحث عن صفحات بنفس الهيكل">{{ c.fingerprint[:8] }}</a>{% endif %}</td>
+<td>{% set fu = (r.layers or {}).get('fusion') %}{% if fu %}<span class="mono small" title="{{ fu.decision|ar }}">{{ fu.prob_phishing|pct }}</span>{% else %}<span class="muted small">—</span>{% endif %}</td>
 <td>{{ verdict(r.verdict) }}</td></tr>
-{% else %}<tr><td colspan="11">{{ empty('لا توجد صفحات بعد.') }}</td></tr>{% endfor %}</table></div></div>
+{% else %}<tr><td colspan="12">{{ empty('لا توجد صفحات بعد.') }}</td></tr>{% endfor %}</table></div></div>
 {% endblock %}

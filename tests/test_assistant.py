@@ -178,3 +178,27 @@ class LlmCheck(unittest.TestCase):
         from hyper import create_app
         c = create_app({"TESTING": True}).test_client() if True else None
         self.assertIn(c.post("/analyst/llm-check").status_code, (302, 401, 403))
+
+
+class GeminiModelDiscovery(unittest.TestCase):
+    def setUp(self):
+        A._MODEL_CACHE.clear()
+
+    def _resp(self, code, body=None):
+        r = mock.Mock(); r.status_code = code; r.json.return_value = body or {}; return r
+
+    def test_404_triggers_discovery_and_retry(self):
+        ok = self._resp(200, {"candidates": [{"content": {"parts": [{"text": "جواب"}]}}]})
+        calls = []
+        def post(url, **kw):
+            calls.append(url); return self._resp(404) if "gemini-2.5-flash:" in url else ok
+        lst = self._resp(200, {"models": [{"name": "models/gemini-2.0-flash", "supportedGenerationMethods": ["generateContent"]},
+                                          {"name": "models/embedding-001", "supportedGenerationMethods": ["embedContent"]}]})
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "K", "GEMINI_MODEL": ""}), \
+             mock.patch.object(A.requests, "post", side_effect=post), mock.patch.object(A.requests, "get", return_value=lst):
+            t = A._call_gemini("س", [{"text": "x", "title": "t", "src": "s"}])
+        self.assertEqual(t, "جواب"); self.assertIn("gemini-2.0-flash", calls[-1]); self.assertEqual(A._MODEL_CACHE["m"], "gemini-2.0-flash")
+
+    def test_pick_prefers_configured_then_flash(self):
+        self.assertEqual(A._pick_model(["gemini-2.0-flash", "gemini-2.5-flash"]), "gemini-2.5-flash")
+        self.assertEqual(A._pick_model(["gemini-3-flash", "gemini-3-pro"]), "gemini-3-flash")

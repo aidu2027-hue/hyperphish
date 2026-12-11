@@ -8,7 +8,7 @@
   <h3>{{ icon('spark') }}{{ item.label }} {{ verdict(item.verdict) }} <a class="end small" href="{{ item.link }}">فتح التفاصيل ←</a></h3>
   <p class="small muted trunc mono" style="max-width:100%">{{ item.title }}</p>
 {% else %}
-  <h3>{{ icon('spark') }}اسأل المساعد {{ status('proto') }}</h3>
+  <h3>{{ icon('spark') }}اسأل المساعد {{ status('built') }}</h3>
   <p class="small muted">اسأل أي سؤال عن التصيد والأحكام والأدلة، أو اختر فحصًا / بريدًا / ملفًا من القائمة ليجيب عن حالته بالتحديد. الإجابة مبنية على مقاطع مسترجعة من قاعدة المعرفة وأدلة العنصر المختار، وتُرفق بمصادرها؛ وإن لم يجد المساعد جوابًا موثوقًا يقول ذلك ولا يخمّن.</p>
 {% endif %}
   <form class="row" method="get">{% if item %}<input type="hidden" name="{{ item.kind }}" value="{{ item.id }}">{% endif %}
@@ -29,7 +29,7 @@
 <div class="card"><h3>{{ icon('link') }}اختر عنصرًا</h3>
 <p class="small mb"><span class="live"><i style="background:{{ 'var(--good)' if (llm.gemini or llm.providers) else 'var(--unk)' }}"></i>النموذج اللغوي: {{ 'Gemini مفعّل' if llm.gemini else ('نموذج محلي (Ollama) يعمل' if llm.ollama else 'غير مفعّل (إجابات استرجاعية)') }}</span></p>
 {% if g.user and g.user.role == 'admin' %}<p class="small"><button type="button" class="btn small" id="llmchk">اختبار اتصال Gemini</button> <span id="llmres" class="small muted"></span></p>
-<script>document.getElementById('llmchk').onclick=function(){var o=document.getElementById('llmres');o.textContent='جارٍ الاختبار…';fetch('{{ url_for("pages.analyst_llm_check") }}',{method:'POST'}).then(function(r){return r.json()}).then(function(d){o.textContent=d.ok?('يعمل ('+d.model+'، '+d.latency_ms+'ms)'+(d.validated?'، والإجابة اجتازت التحقق':'، لكن إجابة الاختبار لم تجتز التحقق')):('لا يعمل: '+d.error)}).catch(function(){o.textContent='تعذّر الاتصال بالخادم'})};</script>{% endif %}
+<script>document.getElementById('llmchk').onclick=function(){var o=document.getElementById('llmres');o.textContent='جارٍ الاختبار…';fetch('{{ url_for("pages.analyst_llm_check") }}',{method:'POST'}).then(function(r){return r.json()}).then(function(d){o.textContent=d.ok?('يعمل ('+d.model+'، '+d.latency_ms+'ms)'+(d.validated?'، والإجابة اجتازت التحقق':'، لكن إجابة الاختبار لم تجتز التحقق')):('لا يعمل: '+d.error+(d.available_models&&d.available_models.length?' — الموديلات المتاحة: '+d.available_models.join(', '):''))}).catch(function(){o.textContent='تعذّر الاتصال بالخادم'})};</script>{% endif %}
 {% if llm.gemini %}<p class="small muted">عند تفعيل Gemini يُرسل نص السؤال والمقاطع المسترجعة فقط (مع إخفاء عناوين البريد).</p>{% endif %}
 <h4 class="small muted">روابط</h4>
 <div class="tbl"><table>{% for r in risky %}<tr><td><a href="?scan={{ r.id }}">#{{ r.id }}</a></td><td>{{ verdict(r.verdict) }}</td><td><span class="trunc mono small" style="max-width:150px">{{ r.url }}</span></td></tr>
