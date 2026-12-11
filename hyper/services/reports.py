@@ -85,7 +85,42 @@ def _facts(scan):
         "tls_issuer": (inf.get("tls") or {}).get("issuer"),
         "virustotal": {k: L.get("vt", {}).get(k) for k in ("status", "malicious", "suspicious", "engines")},
         "decision_steps": [f"{s['layer']}: {s['text']}" for s in scan["summary"]],
+        "url_factors": [(f["factor"], f["effect"]) for f in u.get("top_factors", [])][:4],
+        "content_shap": [(x["name"], x["shap"], x["value"]) for x in
+                         ((L.get("content", {}).get("model") or {}).get("shap") or [])][:5],
+        "fusion": L.get("fusion"),
+        "visual": {k: (L.get("visual") or {}).get(k) for k in ("status", "brand", "distance", "note")},
+        "intent_model": (L.get("intent") or {}).get("model"),
     }
+
+
+def _reasoning(f):
+    """Plain-language reasoning from the models: why, how sure, what would change the decision."""
+    out = []
+    fu = f.get("fusion") or {}
+    if fu:
+        ps = fu.get("prediction_set") or []
+        conf = {"phishing": "النماذج متأكدة بثقة 95% أنه تصيد", "legit": "النماذج متأكدة بثقة 95% أنه سليم"}
+        out.append(f"  • احتمال التصيد بعد الدمج {fu.get('prob_phishing', 0):.0%}. " +
+                   (conf[ps[0]] if len(ps) == 1 else "مجموعة التنبؤ تحتوي على الاحتمالين معًا، أي أن الأدلة لا تكفي "
+                    "للحسم بثقة 95% — لذلك القرار «غير محسوم» بدل التخمين."))
+        c = fu.get("contributions") or {}
+        if c:
+            out.append("  • مساهمة كل طبقة في الدمج (log-odds): الرابط {:+.2f}، المحتوى {:+.2f}، التفاعل {:+.2f}{}.".format(
+                c.get("url", 0), c.get("content", 0), c.get("interaction", 0),
+                f"، البصري {c['visual']:+.2f}" if c.get("visual") else ""))
+    if f.get("url_factors"):
+        out.append("  • أقوى أسباب نموذج الرابط: " + "، ".join(f"{a} ({b:+.2f})" for a, b in f["url_factors"]) + ".")
+    if f.get("content_shap"):
+        out.append("  • أقوى أسباب نموذج المحتوى (SHAP): " + "، ".join(f"{a} ({b:+.2f})" for a, b, _ in f["content_shap"]) + ".")
+    v = f.get("visual") or {}
+    if v.get("status") == "ok":
+        out.append(f"  • التحليل البصري: {v.get('note')}")
+    pos = [a for a, b, _ in (f.get("content_shap") or []) if b > 0][:2]
+    if f["verdict"] in ("Dangerous", "Suspicious") and pos:
+        out.append("  • ما الذي كان سيغيّر القرار؟ لو لم تظهر في الصفحة: " + "، ".join(pos) +
+                   " — لانخفض احتمال التصيد. (تفسير مضاد Counterfactual تقريبي من SHAP.)")
+    return out
 
 
 VERDICT_AR = {"Dangerous": "خطير", "Suspicious": "مشبوه", "Safe": "آمن", "Unknown": "غير محسوم"}
@@ -98,8 +133,13 @@ def _template(f):
     lines += [f"  • {e}" for e in f["evidence"]] or ["  • لم تُرصد أي مؤشرات مشبوهة."]
     lines += ["", "كيف وصل النظام للقرار:"]
     lines += [f"  • {s}" for s in f["decision_steps"]]
+    rs = _reasoning(f)
+    if rs:
+        lines += ["", "تفسير النماذج (لماذا، وبأي ثقة):"] + rs
     if f["intent"]:
-        lines += ["", "الهدف المرجّح للهجوم: " + "، ".join(f["intent"]) + "."]
+        im = f.get("intent_model") or {}
+        lines += ["", "الهدف المرجّح للهجوم: " + "، ".join(f["intent"]) +
+                  (f" (نموذج النية المدرَّب، ثقة {im['confidence']:.0%})." if im.get("confidence") else ".")]
     infra = []
     if f["domain_age_days"] is not None:
         infra.append(f"الدومين مسجّل منذ {f['domain_age_days']} يوم" + (f" لدى {f['registrar']}" if f["registrar"] else ""))

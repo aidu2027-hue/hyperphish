@@ -1319,6 +1319,23 @@ FEATURE_NAMES = {
 def _load_url_model():
     if _URL_MODEL:
         return _URL_MODEL
+    v2_dir = os.path.join(ML_DIR, "models", "url", "v2")
+    if os.path.exists(os.path.join(v2_dir, "model_portable.json")):      # v2: portable, no pickle
+        if ML_DIR not in sys.path:
+            sys.path.insert(0, ML_DIR)
+        import url_v2
+        url_v2.load()
+        with open(os.path.join(v2_dir, "metadata.json"), encoding="utf-8") as f:
+            meta = json.load(f)
+        with open(os.path.join(v2_dir, "legit_median.json"), encoding="utf-8") as f:
+            legit_median = json.load(f)
+        trusted = set()
+        tp = os.path.join(v2_dir, "trusted_domains.txt")
+        if os.path.exists(tp) and meta.get("reputation", {}).get("enabled"):
+            trusted = {l.strip() for l in open(tp, encoding="utf-8") if l.strip()}
+        _URL_MODEL.update({"v2": True, "meta": meta, "find_domain": make_domain_finder()[0],
+                           "legit_median": legit_median, "trusted": trusted})
+        return _URL_MODEL
     import joblib
     with open(os.path.join(MODEL_DIR, "metadata.json"), encoding="utf-8") as f:
         meta = json.load(f)
@@ -1422,7 +1439,7 @@ def _evidence(url, feats, find_domain):
 def predict_url(url):
     """Score ONE url. Never raises: problems come back as status 'error'."""
     out = {"layer": "url", "status": "ok", "prob_phishing": None, "decision": "unknown",
-           "model_version": "url-v1.0", "feature_version": FEATURE_VERSION,
+           "model_version": "url-v2.0", "feature_version": FEATURE_VERSION,
            "top_factors": [], "evidence": [], "warnings": []}
     try:
         m = _load_url_model()
@@ -1435,11 +1452,17 @@ def predict_url(url):
             out.update(status="error", warnings=["The URL has no valid host name."])
             return out
         feats = lexical_features(url, m["find_domain"])
-        X = pd.DataFrame([feats])
-        X["text"] = normalize_for_text(url)
-        raw = float(m["model"].predict_proba(X)[0, 1])
-        prob = float(m["calibrator"].predict([raw])[0]) if m["calibrator"] is not None else raw
-        dec = m["meta"].get("decision")
+        if m.get("v2"):
+            import url_v2
+            r2 = url_v2.predict(feats, normalize_for_text(url))
+            prob, dec = r2["prob"], m["meta"]["decision"]
+            out["parts"] = {"char_model": round(r2["p_char"], 4), "lexical_model": round(r2["p_lex"], 4)}
+        else:
+            X = pd.DataFrame([feats])
+            X["text"] = normalize_for_text(url)
+            raw = float(m["model"].predict_proba(X)[0, 1])
+            prob = float(m["calibrator"].predict([raw])[0]) if m["calibrator"] is not None else raw
+            dec = m["meta"].get("decision")
         if dec:
             decision = ("phishing" if prob >= dec["phishing_if_p_at_least"]
                         else "legit" if prob < dec["legit_if_p_below"] else "unknown")
@@ -1448,7 +1471,9 @@ def predict_url(url):
             out["warnings"].append("Model is not calibrated yet; threshold 0.5 used.")
         out.update(prob_phishing=round(prob, 4), decision=decision,
                    model_version=m["meta"].get("model_version", "url-v1.0"),
-                   top_factors=_explain(X, m), evidence=_evidence(url, feats, m["find_domain"]))
+                   top_factors=(__import__("url_v2").explain(feats, normalize_for_text(url), m["legit_median"],
+                                                              FEATURE_NAMES) if m.get("v2") else _explain(X, m)),
+                   evidence=_evidence(url, feats, m["find_domain"]))
         reg = m["find_domain"](facts["host"])[0]
         if m["trusted"] and _is_trusted(facts["host"], reg, feats, m["trusted"]):
             n = m["meta"]["reputation"]["top_n"]

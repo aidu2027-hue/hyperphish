@@ -213,7 +213,8 @@ def _quota():
 
 @bp.route("/lab")
 def lab():
-    return render_template("lab.html", active="lab", c=content_model.lab_metadata(), url=url_layer.model_info())
+    return render_template("lab.html", active="lab", c=content_model.lab_metadata(), url=url_layer.model_info(),
+                           c2=content_model.lab_metadata_v2())
 
 
 @bp.route("/dashboard")

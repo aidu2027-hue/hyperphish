@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
 
 from .. import config, db
-from ..analysis import content_model, lookalike, content, infra, intent, risk, url_layer, vt
+from ..analysis import content_model, lookalike, content, infra, intent, risk, url_layer, visual, vt
 from . import feeds
 
 sys.path.insert(0, config.ROOT)
@@ -66,18 +66,23 @@ def scan(raw_url, source="manual", with_vt=True, with_infra=True):
         layers["infra"] = f_infra.result() if f_infra else {"layer": "infra", "status": "skipped", "evidence": []}
         layers["vt"] = f_vt.result() if f_vt else {"layer": "virustotal", "status": "skipped", "note": "not requested"}
     layers["intent"] = intent.analyze(url, layers["url"], layers["content"])
-    layers["visual"] = {"layer": "visual", "status": "prototype",
-                        "note": "كشف العلامات التجارية بصريًا قيد التطوير (لقطات شاشة معزولة)."}
+    layers["content"].pop("page_text", None)                  # used by the intent model only; not stored
+    cf = layers["content"].get("facts", {})
+    if layers["content"].get("status") == "ok":
+        layers["visual"] = visual.analyze(cf.get("final_url") or url, cf.get("favicon_url"), cf.get("page_reg") or reg)
+    else:
+        layers["visual"] = {"layer": "visual", "status": "skipped", "note": "لم يتم تحميل الصفحة.", "evidence": []}
+    vis_flag = int(bool(layers["visual"].get("evidence")))
 
     trusted = any(e.get("type") == "domain_reputation" for e in layers["url"].get("evidence", []))
     layers["lookalike"] = lookalike.analyze(reg, trusted=trusted)
     cm = (layers["content"].get("model") or {})
     layers["fusion"] = content_model.fuse(layers["url"].get("prob_phishing") if layers["url"].get("status") == "ok"
-                                          else None, cm.get("prob_phishing")) if "prob_phishing" in cm else None
+                                          else None, cm.get("prob_phishing"), vis_flag) if "prob_phishing" in cm else None
     verdict, score, summary = risk.combine(layers["url"], layers["content"], layers["infra"], layers["vt"],
-                                           layers["intel"], layers["lookalike"], layers["fusion"])
+                                           layers["intel"], layers["lookalike"], layers["fusion"], layers["visual"])
     evidence = []
-    for name in ("url", "lookalike", "content", "infra"):
+    for name in ("url", "lookalike", "content", "visual", "infra"):
         for e in layers[name].get("evidence", []) or []:
             e = dict(e)
             e.setdefault("observed_in", name)

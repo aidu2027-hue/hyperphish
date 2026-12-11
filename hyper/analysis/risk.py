@@ -7,7 +7,7 @@ The learned fusion model (week 2) is trained to replace them.
 HARD_URL_EVIDENCE = {"is_ip", "has_at", "has_punycode"}
 
 
-def combine(url_layer, content, infra, vt, intel, lookalike=None, fusion=None):
+def combine(url_layer, content, infra, vt, intel, lookalike=None, fusion=None, visual=None):
     score, why = 0, []
     url_ev = {e["type"] for e in url_layer.get("evidence", [])}
     trusted = "domain_reputation" in url_ev
@@ -84,7 +84,17 @@ def combine(url_layer, content, infra, vt, intel, lookalike=None, fusion=None):
         score += 20 if high else 8
         why.append(("تقليد الدومين", lk[0]["description"], "bad" if high else "warn"))
 
+    # 7) visual brand impersonation (favicon of a brand on a domain the brand does not own)
+    vis_ev = (visual or {}).get("evidence") or []
+    if vis_ev:
+        score += 30
+        why.append(("التحليل البصري", vis_ev[0]["description"], "bad"))
+    elif (visual or {}).get("status") == "ok" and (visual or {}).get("brand"):
+        why.append(("التحليل البصري", visual.get("note", ""), "good"))
+
     hard_page = page_ev & {"exfiltration_endpoint", "external_login_form", "brand_impersonation_text"}
+    if vis_ev:
+        hard_page = hard_page | {"visual_brand_impersonation"}
     vt_bad = bool(vt and vt.get("status") == "ok" and vt["malicious"] >= 3)
     opinions = sum([
         url_layer.get("status") == "ok" and url_layer.get("decision") != "unknown",

@@ -70,13 +70,14 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script>
 const daily={{ o.daily|tojson }}, byv={{ o.by_verdict|tojson }};
-const C={Dangerous:'#e5484d',Suspicious:'#f2a20c',Safe:'#12b76a',Unknown:'#8a9bb8'};
+const _v=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const C={Dangerous:_v('--bad'),Suspicious:_v('--warn'),Safe:_v('--good'),Unknown:_v('--unk')};
 const AR={Dangerous:'خطير',Suspicious:'مشبوه',Safe:'آمن',Unknown:'غير محسوم'};
 let charts=[];
 function draw(){
   charts.forEach(c=>c.destroy());charts=[];
   if(!window.Chart)return;
-  const dark=document.documentElement.dataset.theme==='dark',tc=dark?'#9fb4d8':'#6a7c9f',gc=dark?'rgba(120,170,255,.1)':'rgba(120,160,230,.18)';
+  const dark=document.documentElement.dataset.theme==='dark',tc=_v('--muted'),gc=dark?'rgba(120,170,255,.1)':'rgba(120,160,230,.18)';
   Chart.defaults.font.family='"IBM Plex Sans Arabic",sans-serif';Chart.defaults.color=tc;
   const days=[...new Set(daily.map(r=>r.d))];
   charts.push(new Chart(document.getElementById('daily'),{type:'bar',data:{labels:days,datasets:Object.keys(C).map(v=>({label:AR[v],
@@ -85,7 +86,7 @@ function draw(){
     scales:{x:{stacked:true,grid:{display:false},reverse:true},y:{stacked:true,beginAtZero:true,grid:{color:gc},ticks:{precision:0}}}}}));
   const keys=Object.keys(byv);
   charts.push(new Chart(document.getElementById('pie'),{type:'doughnut',data:{labels:keys.map(k=>AR[k]||k),
-    datasets:[{data:keys.map(k=>byv[k]),backgroundColor:keys.map(k=>C[k]||'#8db8ff'),borderWidth:3,borderColor:dark?'#0d1f42':'#fff',hoverOffset:10}]},
+    datasets:[{data:keys.map(k=>byv[k]),backgroundColor:keys.map(k=>C[k]||_v('--blue-3')),borderWidth:3,borderColor:_v('--surface'),hoverOffset:10}]},
     options:{maintainAspectRatio:false,cutout:'68%',animation:{animateRotate:true,duration:1200},plugins:{legend:{position:'bottom',rtl:true,labels:{usePointStyle:true}}}}}));
 }
 window.onTheme=draw;draw();

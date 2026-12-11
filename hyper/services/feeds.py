@@ -2,6 +2,7 @@
 
 OpenPhish community feed : research use only, never shared (stored in the git-ignored instance DB)
 Phishing.Database (MIT)  : links added today
+URLhaus (abuse.ch, CC0)  : URLs currently distributing malware
 Local archive            : ml/data/raw/openphish/*.txt already on disk
 """
 
@@ -20,6 +21,8 @@ FEEDS = {
     "openphish": "https://raw.githubusercontent.com/openphish/public_feed/refs/heads/main/feed.txt",
     "phishing_database": "https://raw.githubusercontent.com/Phishing-Database/Phishing.Database/master/"
                          "phishing-links-NEW-today.txt",
+    # abuse.ch URLhaus (CC0): URLs currently serving malware (covers the "malware delivery" attack intent)
+    "urlhaus": "https://urlhaus.abuse.ch/downloads/text_online/",
 }
 UA = {"User-Agent": "HyperPhishingDetection/2.0 (academic project)"}
 
@@ -57,7 +60,7 @@ def refresh(source):
     try:
         r = requests.get(FEEDS[source], headers=UA, timeout=60)
         r.raise_for_status()
-        urls = [l for l in r.text.splitlines() if l.strip()]
+        urls = [l for l in r.text.splitlines() if l.strip() and not l.startswith("#")]
         added = db.upsert_iocs(_rows(urls, _finder(), source), source)
         db.execute("UPDATE feed_runs SET finished_at=?,status=?,total=?,added=? WHERE id=?",
                    (db.now(), "ok", len(urls), added, run))

@@ -34,7 +34,7 @@
     <dt>الإصدار</dt><dd class="mono">{{ u.model_version }}</dd></dl>
     <div class="bar mt-s"><i style="width:{{ ((u.prob_phishing or 0)*100)|round }}%"></i></div>
     <p class="small muted mt">لماذا أعطى النموذج هذه الدرجة (Explainability):</p>
-    {% for x in u.top_factors %}<div class="row small"><span>{{ x|factor_ar }}</span><span class="end mono" style="color:{{ '#e5484d' if x.effect > 0 else '#12b76a' }}">{{ '%+.2f'|format(x.effect) }}</span></div>{% endfor %}
+    {% for x in u.top_factors %}<div class="row small"><span>{{ x|factor_ar }}</span><span class="end mono" style="color:{{ 'var(--bad)' if x.effect > 0 else 'var(--good)' }}">{{ '%+.2f'|format(x.effect) }}</span></div>{% endfor %}
   {% else %}<p class="muted">{{ u.error or 'غير متاح' }}</p>{% endif %}</div>
 
   <div class="card"><h3>{{ icon('code') }}المحتوى والسلوك {{ status('model') if c.model and c.model.prob_phishing is defined else status('proto') }}</h3>
@@ -42,7 +42,7 @@
     <div class="row small"><span>نموذج المحتوى المدرَّب ({{ c.model.model_version }})</span><b class="end">{{ c.model.prob_phishing|pct }}</b></div>
     <div class="bar mt-s mb"><i style="width:{{ (c.model.prob_phishing*100)|round }}%"></i></div>
     <p class="small muted">قيم SHAP (تأثير كل خاصية على القرار):</p>
-    {% for x in c.model.shap %}<div class="row small"><span>{{ x.name }} = {{ x.value|int }}</span><span class="end mono" style="color:{{ '#e5484d' if x.shap > 0 else '#12b76a' }}">{{ '%+.2f'|format(x.shap) }}</span></div>{% endfor %}
+    {% for x in c.model.shap %}<div class="row small"><span>{{ x.name }} = {{ x.value|int }}</span><span class="end mono" style="color:{{ 'var(--bad)' if x.shap > 0 else 'var(--good)' }}">{{ '%+.2f'|format(x.shap) }}</span></div>{% endfor %}
     <hr>
   {% endif %}
   {% if c.status == 'ok' %}
@@ -57,7 +57,7 @@
 
   <div class="card"><h3>{{ icon('radar') }}الاستخبارات وهدف الهجوم</h3>
     <dl class="kv"><dt>المصادر</dt><dd>{% if L.intel and L.intel.hits %}{% for h in L.intel.hits %}<span class="badge sev-Critical">{{ h.source }}</span> {% endfor %}{% else %}غير مُدرج{% endif %}</dd>
-    <dt>VirusTotal</dt><dd>{% if L.vt.status=='ok' %}<b style="color:{{ '#e5484d' if L.vt.malicious else 'inherit' }}">{{ L.vt.malicious }}</b> ضار / {{ L.vt.engines }} محرك{% else %}<span class="muted">{{ L.vt.note }}</span>{% endif %}</dd>
+    <dt>VirusTotal</dt><dd>{% if L.vt.status=='ok' %}<b style="color:{{ 'var(--bad)' if L.vt.malicious else 'inherit' }}">{{ L.vt.malicious }}</b> ضار / {{ L.vt.engines }} محرك{% else %}<span class="muted">{{ L.vt.note }}</span>{% endif %}</dd>
     <dt>تقليد الدومين</dt><dd>{% if L.lookalike and L.lookalike.matches %}{% for m in L.lookalike.matches %}<span class="chip">{{ m.brand }}</span>{% endfor %}{% else %}لا يوجد{% endif %}</dd>
     <dt>الهدف</dt><dd>{% for l in (L.intent or {}).labels or [] %}<span class="chip" title="{{ l.why|join('، ') }}">{{ l.name }}</span>{% else %}—{% endfor %}</dd></dl>
     <p class="small muted mt-s">هدف الهجوم: {{ (L.intent or {}).method }}</p>

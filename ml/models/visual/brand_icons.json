@@ -1,0 +1,61 @@
+{
+ "method": "dHash 64-bit of the favicon",
+ "match_bits": 4,
+ "brands": {
+  "github": [
+   "f0e8b20f138e8ccc"
+  ],
+  "amazon": [
+   "70e8968e9a9af870",
+   "c4a28c71078cb2d4"
+  ],
+  "x.com": [
+   "2933168d5ea76353"
+  ],
+  "apple": [
+   "451b79fcfefc7c02"
+  ],
+  "zoom": [
+   "e0c022272d32c4f0"
+  ],
+  "google": [
+   "1070c9989ccc7112"
+  ],
+  "chase": [
+   "f0b496868696d2f0"
+  ],
+  "wells fargo": [
+   "51a857532b2ad52a"
+  ],
+  "coinbase": [
+   "30f0cc8686ccf030"
+  ],
+  "docusign": [
+   "4030f4f0f8f1c000"
+  ],
+  "bank of america": [
+   "8431b0deec709208"
+  ],
+  "citibank": [
+   "48b878d894c84c80"
+  ],
+  "tiktok": [
+   "02240797252d9c40"
+  ],
+  "airbnb": [
+   "b069d4b2aa2b33aa"
+  ],
+  "booking.com": [
+   "e61badacadab9b66"
+  ],
+  "vodafone": [
+   "e4cc9e06178eccf0"
+  ],
+  "fawry": [
+   "8e162c5c3963c79e"
+  ],
+  "spotify": [
+   "f0ccae3b02b6c4f0"
+  ]
+ }
+}

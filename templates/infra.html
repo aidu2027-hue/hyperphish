@@ -24,7 +24,7 @@
 {% if r.ct.status == 'ok' %}
 <div class="grid g3"><dl class="kv"><dt>شهادات</dt><dd><b>{{ r.ct.certificates }}</b></dd><dt>أول ظهور</dt><dd>{{ r.ct.first_seen or '—' }}</dd><dt>آخر إصدار</dt><dd>{{ r.ct.last_seen or '—' }}</dd></dl>
 <div><p class="small muted">الجهات المُصدِرة</p>{% for n, c in r.ct.issuers %}<span class="chip">{{ n }} · {{ c }}</span>{% endfor %}</div>
-<div><p class="small muted">نطاقات فرعية مشبوهة</p>{% for n in r.ct.suspicious_subdomains %}<span class="chip mono" style="color:#e5484d">{{ n }}</span>{% else %}<span class="small">لا يوجد</span>{% endfor %}</div></div>
+<div><p class="small muted">نطاقات فرعية مشبوهة</p>{% for n in r.ct.suspicious_subdomains %}<span class="chip mono" style="color:var(--bad)">{{ n }}</span>{% else %}<span class="small">لا يوجد</span>{% endfor %}</div></div>
 <p class="small muted mt">النطاقات الفرعية ({{ r.ct.subdomains|length }}):</p><div class="mono small" style="line-height:2">{{ r.ct.subdomains|join(' · ') }}</div>
 {% else %}<p class="muted">crt.sh غير متاح الآن ({{ r.ct.error }}).</p>{% endif %}</div>{% endif %}
 {% endif %}

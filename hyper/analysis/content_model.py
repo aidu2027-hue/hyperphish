@@ -28,12 +28,42 @@ NAMES_AR = {
 _M = {}
 
 
+DIR2 = os.path.join(config.ROOT, "ml", "models", "content", "v2")
+NAMES_AR.update({
+    "has_title": "عنوان للصفحة", "title_len": "طول العنوان", "has_favicon": "أيقونة الموقع",
+    "favicon_external": "الأيقونة محمّلة من موقع آخر", "has_description": "وصف meta", "has_viewport": "تصميم متجاوب",
+    "has_lang": "لغة الصفحة محددة", "html_kb_log": "حجم الصفحة", "text_words_log": "كمية النص",
+    "n_forms": "عدد النماذج", "n_inputs": "عدد الحقول", "n_password": "حقول كلمة مرور", "n_hidden": "حقول مخفية",
+    "n_email_inputs": "حقول بريد/هاتف", "form_external": "نموذج يرسل لموقع آخر", "form_action_empty": "نموذج بلا وجهة واضحة",
+    "form_action_php": "نموذج يرسل لملف PHP", "form_action_mailto": "نموذج يرسل بالبريد",
+    "form_get_password": "كلمة مرور تُرسل في الرابط (GET)", "n_links_log": "عدد الروابط",
+    "link_empty_ratio": "نسبة الروابط الفارغة", "link_external_ratio": "نسبة الروابط الخارجية",
+    "link_top_ext_share": "تركّز الروابط على موقع خارجي واحد", "link_top_ext_is_brand": "الروابط تشير لعلامة تجارية أخرى",
+    "n_scripts": "عدد السكربتات", "script_external_ratio": "سكربتات من مواقع أخرى", "inline_script_kb_log": "حجم السكربت المضمّن",
+    "n_css": "ملفات التنسيق", "n_img": "عدد الصور", "img_external_ratio": "صور من مواقع أخرى", "img_data_uri": "صور مضمّنة data:",
+    "n_iframe": "عدد iframe", "iframe_external": "iframe خارجي", "obfuscation": "تمويه الكود", "js_redirect": "تحويل بالجافاسكربت",
+    "meta_refresh": "تحويل تلقائي meta", "disable_rightclick": "منع الزر الأيمن", "brand_title_mismatch": "علامة تجارية في العنوان لا تملك الدومين",
+    "brand_text_mismatch": "علامات تجارية في النص لا تملك الدومين", "brand_mentions": "ذكر علامات تجارية",
+    "cred_words": "كلمات بيانات الدخول", "urgency_words": "كلمات استعجال وتهديد", "has_copyright": "حقوق النشر ©",
+    "copyright_year": "سنة حقوق النشر", "has_social": "روابط شبكات اجتماعية", "has_privacy_link": "رابط الخصوصية/الشروط",
+    "has_nav": "قائمة تنقّل", "n_internal_links_log": "روابط داخلية", "has_captcha": "CAPTCHA",
+    "autocomplete_off": "تعطيل الإكمال التلقائي", "telegram_or_discord_api": "إرسال البيانات إلى Telegram/Discord",
+})
+
+
 def _load():
     if not _M:
         try:
-            for k in ("model_robust", "fusion", "conformal", "metadata"):
-                with open(os.path.join(DIR, f"{k}.json"), encoding="utf-8") as f:
-                    _M[k] = json.load(f)
+            if os.path.exists(os.path.join(DIR2, "model.json")):
+                for k, fn in (("model_robust", "model"), ("fusion", "fusion"), ("conformal", "conformal"),
+                              ("metadata", "metadata")):
+                    with open(os.path.join(DIR2, f"{fn}.json"), encoding="utf-8") as f:
+                        _M[k] = json.load(f)
+                _M["v2"] = True
+            else:
+                for k in ("model_robust", "fusion", "conformal", "metadata"):
+                    with open(os.path.join(DIR, f"{k}.json"), encoding="utf-8") as f:
+                        _M[k] = json.load(f)
             m = _M["model_robust"]
             m["np"] = [{k: np.array(t[k]) for k in t} for t in m["trees"]]
         except (OSError, ValueError):
@@ -46,6 +76,14 @@ def available():
 
 
 def features(soup, html, page_url, reg_of):
+    """Features for the loaded content model (v2: page_features.extract; v1: the 16 PhiUSIIL-style features)."""
+    if _load().get("v2"):
+        from . import page_features
+        return page_features.extract(soup, html, page_url, reg_of)
+    return features_v1(soup, html, page_url, reg_of)
+
+
+def features_v1(soup, html, page_url, reg_of):
     """Measure the 16 features on a parsed page. reg_of(host) -> registered domain."""
     low = html.lower()
     text = re.sub(r"\s+", " ", soup.get_text(" ")).lower()
@@ -140,6 +178,7 @@ def predict(feats):
     if not m:
         return None
     names = m["model_robust"]["features"]
+    feats = {k: v for k, v in feats.items() if k != "info"}
     x = [feats[n] for n in names]
     p = float(proba([x])[0])
     sh = sorted(shap_values(x), key=lambda r: -abs(r["shap"]))
@@ -152,14 +191,14 @@ def _logit(p):
     return float(np.log(p / (1 - p)))
 
 
-def fuse(p_url, p_content):
+def fuse(p_url, p_content, visual_mismatch=0):
     """Learned fusion + conformal decision. Returns None when a model is missing."""
     m = _load()
     if not m or p_url is None or p_content is None:
         return None
     a, b = _logit(p_url), _logit(p_content)
     w, c = m["fusion"]["coef"], m["fusion"]["intercept"]
-    z = c + w[0] * a + w[1] * b + w[2] * a * b
+    z = c + w[0] * a + w[1] * b + w[2] * a * b + (w[3] * visual_mismatch if len(w) > 3 else 0.0)
     p = 1 / (1 + np.exp(-z))
     q = m["conformal"]["q"]
     in_ph, in_lg = (1 - p) <= q["phishing"], p <= q["legit"]
@@ -167,9 +206,22 @@ def fuse(p_url, p_content):
     return {"prob_phishing": round(float(p), 4), "decision": decision,
             "prediction_set": [n for n, ok in (("phishing", in_ph), ("legit", in_lg)) if ok],
             "alpha": m["conformal"]["alpha"], "contributions": {"url": round(w[0] * a, 3), "content": round(w[1] * b, 3),
-                                                                "interaction": round(w[2] * a * b, 3)}}
+                                                                "interaction": round(w[2] * a * b, 3),
+                                                                "visual": round(w[3] * visual_mismatch, 3) if len(w) > 3 else 0.0}}
 
 
 def lab_metadata():
-    m = _load()
-    return m.get("metadata") if m else None
+    """content-v1 report (kept for the history section of the Model Lab)."""
+    try:
+        with open(os.path.join(DIR, "metadata.json"), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def lab_metadata_v2():
+    try:
+        with open(os.path.join(DIR2, "metadata.json"), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None

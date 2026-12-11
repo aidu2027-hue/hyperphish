@@ -19,7 +19,9 @@ def analyze(url):
 
 def model_info():
     import json
-    path = os.path.join(config.ROOT, "ml", "models", "url", "v1", "metadata.json")
+    path = os.path.join(config.ROOT, "ml", "models", "url", "v2", "metadata.json")
+    if not os.path.exists(path):
+        path = os.path.join(config.ROOT, "ml", "models", "url", "v1", "metadata.json")
     if not os.path.exists(path):
         return None
     m = json.load(open(path, encoding="utf-8"))
@@ -29,4 +31,5 @@ def model_info():
         "coverage": m.get("evaluation", {}).get("test_coverage"),
         "decided": m.get("evaluation", {}).get("test_decided_metrics", {}),
         "reputation": m.get("reputation", {}).get("top_n") if m.get("reputation", {}).get("enabled") else None,
+        "comparison": m.get("comparison"), "data": m.get("data"), "root_cause": m.get("root_cause_v1"),
     }

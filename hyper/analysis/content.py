@@ -129,8 +129,12 @@ def analyze(url, find_domain):
     raw_low = html.lower()
     title = (soup.title.string or "").strip() if soup.title and soup.title.string else ""
     f["title"] = title[:200]
+    icon = soup.find("link", rel=lambda r: r and "icon" in " ".join(r).lower())
+    f["favicon_url"] = urljoin(final_url, icon["href"]) if icon is not None and icon.get("href") else None
+    f["page_reg"] = page_reg
     f["lang"] = (soup.html.get("lang") if soup.html else None) or ""
     f["text_chars"] = len(text)
+    out["page_text"] = text[:2500]                  # for the intent model (not stored in reports)
 
     # ---- forms and inputs
     forms = soup.find_all("form")
@@ -155,7 +159,8 @@ def analyze(url, find_domain):
     otp = sum(1 for i in inputs if any(h in attrs(i) for h in OTP_HINTS))
     f.update(forms=len(forms), password_fields=len(pw), external_forms=len(ext_forms),
              external_login_forms=sum(1 for x in ext_forms if x["has_password"]), mailto_forms=mail_forms,
-             card_fields=card, otp_fields=otp, external_form_hosts=sorted({x["action_host"] for x in ext_forms})[:5])
+             card_fields=card, otp_fields=otp, inputs=len(inputs),
+             email_fields=sum(1 for i in inputs if (i.get("type") or "").lower() in ("email", "tel")), external_form_hosts=sorted({x["action_host"] for x in ext_forms})[:5])
 
     # ---- frames, scripts, redirects in page
     iframes = soup.find_all("iframe")
@@ -197,7 +202,10 @@ def analyze(url, find_domain):
         from . import content_model
         if content_model.available():
             feats = content_model.features(soup, html, final_url, lambda h: _reg(h, find_domain))
+            info = feats.pop("info", None) if isinstance(feats, dict) else None
             out["model"] = content_model.predict(feats)
+            if info:
+                f["page_info"] = info
     except Exception as e:  # the rule evidence still works without the model
         out["model"] = {"error": type(e).__name__}
 

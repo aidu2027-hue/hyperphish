@@ -19,9 +19,9 @@
 {% set d = r.details %}
 {% if d.pe %}<div class="card mt"><h3>{{ icon('cpu') }}رأس برنامج Windows (PE)</h3>
 <div class="grid g3"><dl class="kv"><dt>المعمارية</dt><dd>{{ d.pe.machine }}</dd><dt>DLL</dt><dd>{{ 'نعم' if d.pe.is_dll else 'لا' }}</dd><dt>الواجهة</dt><dd>{{ d.pe.subsystem }}</dd><dt>تاريخ البناء</dt><dd>{{ d.pe.compiled or '—' }}</dd></dl>
-<div><p class="small muted">الأقسام</p><div class="tbl"><table><tr><th>الاسم</th><th>الحجم</th><th>Entropy</th></tr>{% for s in d.pe.sections %}<tr><td class="mono">{{ s.name }}</td><td>{{ s.raw|size }}</td><td style="color:{{ '#e5484d' if s.entropy > 7.2 else 'inherit' }}">{{ s.entropy }}</td></tr>{% endfor %}</table></div></div>
+<div><p class="small muted">الأقسام</p><div class="tbl"><table><tr><th>الاسم</th><th>الحجم</th><th>Entropy</th></tr>{% for s in d.pe.sections %}<tr><td class="mono">{{ s.name }}</td><td>{{ s.raw|size }}</td><td style="color:{{ 'var(--bad)' if s.entropy > 7.2 else 'inherit' }}">{{ s.entropy }}</td></tr>{% endfor %}</table></div></div>
 <div><p class="small muted">المكتبات المستوردة</p>{% for k, v in (d.pe.imports or {}).items() %}<span class="chip mono">{{ k }} · {{ v }}</span>{% endfor %}
-<p class="small muted mt-s">دوال حساسة</p>{% for x in d.pe.suspicious_api or [] %}<span class="chip mono" style="color:#e5484d">{{ x }}</span>{% else %}<span class="small">لا يوجد</span>{% endfor %}</div></div></div>{% endif %}
+<p class="small muted mt-s">دوال حساسة</p>{% for x in d.pe.suspicious_api or [] %}<span class="chip mono" style="color:var(--bad)">{{ x }}</span>{% else %}<span class="small">لا يوجد</span>{% endfor %}</div></div></div>{% endif %}
 {% if d.archive %}<div class="card mt"><h3>{{ icon('layers') }}محتوى الأرشيف ({{ d.archive.count }})</h3><div class="tbl"><table><tr><th>الملف</th><th>الحجم</th><th>مشفّر</th></tr>
 {% for e in d.archive.entries %}<tr><td class="mono">{{ e.name }}</td><td>{{ e.size|size }}</td><td>{{ 'نعم' if e.encrypted else '' }}</td></tr>{% endfor %}</table></div></div>{% endif %}
 {% if d.pdf %}<div class="card mt"><h3>{{ icon('doc') }}عناصر PDF</h3>{% for k, v in d.pdf['keys'].items() %}<span class="chip mono">/{{ k }} × {{ v }}</span>{% else %}لا عناصر نشطة.{% endfor %}</div>{% endif %}

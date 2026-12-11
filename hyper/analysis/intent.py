@@ -1,5 +1,16 @@
-"""Attack intent (multi-label). Current version: transparent rules over observed evidence.
-Status shown in the UI: PROTOTYPE (rules). The trained intent model replaces it in week 2."""
+"""Attack intent. Primary signal: the trained intent model (ml/train_intent.py, TF-IDF + logistic regression on
+hand-labelled phishing pages, portable JSON). The transparent rules below stay as supporting evidence and as the
+fallback when the page could not be loaded."""
+
+import json
+import math
+import os
+import re
+
+from .. import config
+
+MODEL = os.path.join(config.ROOT, "ml", "models", "intent", "v1", "model.json")
+_M = {}
 
 BANK_WORDS = ("bank", "chase", "citibank", "hsbc", "wells fargo", "online banking", "account number", "iban")
 CRYPTO_WORDS = ("wallet", "seed phrase", "recovery phrase", "metamask", "binance", "coinbase", "crypto",
@@ -15,7 +26,72 @@ LABELS = {
     "otp_theft": "سرقة رمز OTP / الاستيلاء على الحساب",
     "delivery_scam": "احتيال الشحن والطرود",
     "malware_delivery": "نشر برمجيات خبيثة",
+    "scam_other": "احتيال آخر (جوائز/استثمار/دعم فني/متجر وهمي)",
+    "personal_data": "سرقة بيانات شخصية",
 }
+
+
+def _model():
+    if not _M and os.path.exists(MODEL):
+        with open(MODEL, encoding="utf-8") as f:
+            m = json.load(f)
+        m["vocab"] = {t: i for i, t in enumerate(m["terms"])}
+        _M.update(m)
+    return _M
+
+
+def model_predict(title, text, url, facts):
+    """Same document + TF-IDF maths as ml/train_intent.py (word 1-2-grams, sublinear tf, l2)."""
+    m = _model()
+    if not m:
+        return None
+    hints = []
+    if facts.get("password_fields"):
+        hints.append("__has_password_field__")
+    if facts.get("email_fields"):
+        hints.append("__has_email_or_phone_field__")
+    if facts.get("inputs", 0) >= 4:
+        hints.append("__many_fields__")
+    u = re.sub(r"[^a-z0-9]+", " ", url.lower())
+    doc = " ".join([title] * 2 + [text[:2000], u] + hints).lower()
+    toks = re.findall(r"(?u)\b\w\w+\b", doc)
+    grams = toks + [a + " " + b for a, b in zip(toks, toks[1:])]
+    tf = {}
+    for g in grams:
+        j = m["vocab"].get(g)
+        if j is not None:
+            tf[j] = tf.get(j, 0) + 1
+    if not tf:
+        return None
+    vals = {j: (1 + math.log(c)) * m["idf"][j] for j, c in tf.items()}
+    norm = math.sqrt(sum(v * v for v in vals.values()))
+    scores = [b + sum(row[j] * v / norm for j, v in vals.items()) for row, b in zip(m["coef"], m["intercept"])]
+    mx = max(scores)
+    ex = [math.exp(s - mx) for s in scores]
+    probs = {c: e / sum(ex) for c, e in zip(m["classes"], ex)}
+    best = max(probs, key=probs.get)
+    top_terms = sorted(((m["terms"][j], m["coef"][m["classes"].index(best)][j] * v / norm) for j, v in vals.items()),
+                       key=lambda t: -t[1])[:5]
+    return {"intent": best, "confidence": round(probs[best], 3),
+            "probs": {k: round(v, 3) for k, v in sorted(probs.items(), key=lambda kv: -kv[1])},
+            "top_terms": [t for t, w in top_terms if w > 0]}
+
+
+def rules_primary(r):
+    """The old keyword rules applied to a collected page row (used only to compare against the model)."""
+    f = r.get("features", {})
+    text = (r.get("info", {}).get("title", "") + " " + r.get("text", "")[:2000] + " " + r.get("url", "")).lower()
+    if any(w in text for w in CRYPTO_WORDS):
+        return "crypto_theft"
+    if any(w in text for w in DELIVERY_WORDS):
+        return "delivery_scam"
+    if r.get("url", "").lower().split("?")[0].endswith(MALWARE_EXT):
+        return "malware_delivery"
+    if any(w in text for w in BANK_WORDS) or re.search(r"card number|cvv|billing", text):
+        return "payment_theft"
+    if f.get("n_password"):
+        return "credential_theft"
+    return "scam_other"
 
 
 def analyze(url, url_layer, content):
@@ -42,5 +118,20 @@ def analyze(url, url_layer, content):
         add("delivery_scam", "كلمات طرود / شحن")
     if url.lower().split("?")[0].endswith(MALWARE_EXT):
         add("malware_delivery", "الرابط يشير إلى ملف تنفيذي أو مضغوط")
-    return {"layer": "intent", "status": "ok", "method": "قواعد (نموذج أولي)",
-            "labels": [{"key": k, "name": LABELS[k], "why": v} for k, v in found.items()]}
+    out = {"layer": "intent", "status": "ok", "method": "قواعد شفافة",
+           "labels": [{"key": k, "name": LABELS[k], "why": v} for k, v in found.items()]}
+    page_text = (content or {}).get("page_text") or ""
+    if (content or {}).get("status") == "ok" and _model():
+        mp = model_predict(facts.get("title", ""), page_text, url,
+                           {"password_fields": facts.get("password_fields"), "inputs": facts.get("inputs", 0),
+                            "email_fields": facts.get("email_fields", 0)})
+        if mp:
+            out["model"] = mp
+            out["method"] = "نموذج النية المدرَّب (intent-v1) + قواعد داعمة"
+            key = mp["intent"]
+            why = [f"النموذج المدرَّب ({mp['confidence']:.0%})"] + (["كلمات مؤثرة: " + "، ".join(mp["top_terms"][:3])]
+                                                                    if mp["top_terms"] else [])
+            labels = [l for l in out["labels"] if l["key"] != key]
+            out["labels"] = [{"key": key, "name": LABELS.get(key, key), "why": why + found.get(key, []),
+                              "primary": True}] + labels
+    return out

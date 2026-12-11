@@ -19,7 +19,7 @@
 {% endif %}
 </div>
 <div class="card"><h3>{{ icon('link') }}الفحوصات</h3>
-<p class="small mb"><span class="live"><i style="background:{{ '#12b76a' if llm else '#8a9bb8' }}"></i>النموذج اللغوي المحلي: {{ 'يعمل' if llm else 'غير مشغّل (وضع القالب)' }}</span></p>
+<p class="small mb"><span class="live"><i style="background:{{ 'var(--good)' if llm else 'var(--unk)' }}"></i>النموذج اللغوي المحلي: {{ 'يعمل' if llm else 'غير مشغّل (وضع القالب)' }}</span></p>
 <div class="tbl"><table>{% for r in risky %}<tr><td><a href="?scan={{ r.id }}">#{{ r.id }}</a></td><td>{{ verdict(r.verdict) }}</td><td><span class="trunc mono small" style="max-width:170px">{{ r.url }}</span></td></tr>
 {% else %}<tr><td>{{ empty('لا توجد فحوصات بعد.') }}</td></tr>{% endfor %}</table></div></div>
 </div>

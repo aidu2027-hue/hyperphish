@@ -10,6 +10,37 @@
   <div class="card kpi"><div class="lab"><span class="ic green">{{ icon('layers') }}</span>الدمج المتعلَّم</div><div class="val">{{ '%.3f'|format(c.fusion.test.roc_auc) if c else '—' }}</div><div class="sub">ROC-AUC · رابط + محتوى</div></div>
   <div class="card kpi"><div class="lab"><span class="ic amber">{{ icon('target') }}</span>تغطية Conformal</div><div class="val">{{ (c.conformal.test_coverage*100)|round(1) if c else '—' }}%</div><div class="sub">الهدف ≥ {{ ((1-c.conformal.alpha)*100)|int if c else 95 }}%</div></div>
 </div>
+{% macro mrow(name, m, note='') %}<tr><td><b>{{ name }}</b>{% if note %}<div class="small muted">{{ note }}</div>{% endif %}</td>
+{% for k in ('roc_auc','pr_auc','f1','precision','recall','fpr','fnr') %}<td>{{ '%.3f'|format(m.get(k)) if m and m.get(k) is not none else '—' }}</td>{% endfor %}<td class="small muted">{{ m.n if m else '' }}</td></tr>{% endmacro %}
+{% if url and url.comparison %}
+<div class="card mt"><h3>{{ icon('cpu') }}نموذج الرابط: الإصدار 1 مقابل الإصدار 2 (نفس صفوف الاختبار، دومينات لم يرها أي نموذج)</h3>
+<p class="small"><b>السبب الجذري في V1:</b> في بيانات تدريب V1 كانت الروابط على منصات الاستضافة المشتركة (vercel.app، web.app، github.io…) 8,542 تصيد مقابل 36 سليم فقط، فتعلّم النموذج «منصة استضافة = تصيد» (Shortcut Learning). لهذا أعطى موقعنا نفسه 100%.
+<b>الإصلاح في V2:</b> بيانات لا عتبات — آلاف المواقع الشرعية الحقيقية على نفس المنصات + تصيد حديث على نفس المنصات، ونموذج محمول (JSON) بلا pickle.</p>
+<div style="overflow-x:auto"><table class="tbl"><tr><th>مجموعة الاختبار</th><th>الإصدار</th><th>ROC-AUC</th><th>PR-AUC</th><th>F1</th><th>Precision</th><th>Recall</th><th>FPR</th><th>FNR</th><th>n</th></tr>
+{% for g, r in url.comparison.items() %}{% if r.v1.n is defined %}
+<tr><td rowspan="2"><b>{{ g }}</b></td><td>V1</td>{% for k in ('roc_auc','pr_auc','f1','precision','recall','fpr','fnr') %}<td>{{ '%.3f'|format(r.v1.get(k)) if r.v1.get(k) is not none else '—' }}</td>{% endfor %}<td class="small muted">{{ r.v1.n }}</td></tr>
+<tr><td><b>V2</b></td>{% for k in ('roc_auc','pr_auc','f1','precision','recall','fpr','fnr') %}<td><b>{{ '%.3f'|format(r.v2.get(k)) if r.v2.get(k) is not none else '—' }}</b></td>{% endfor %}<td class="small muted">{{ r.v2.n }}</td></tr>
+{% else %}<tr><td><b>{{ g }}</b></td><td colspan="9" class="small">V1: {{ (r.v1.recall_before*100)|round(1) }}% ← {{ (r.v1.recall_after*100)|round(1) }}% · V2: {{ (r.v2.recall_before*100)|round(1) }}% ← {{ (r.v2.recall_after*100)|round(1) }}% (نسبة الاكتشاف قبل/بعد التعديل)</td></tr>{% endif %}{% endfor %}</table></div>
+<p class="small muted mt-s">عتبة «تصيد» في V2 مختارة لتكون نسبة الإنذار الخاطئ ≈2% على بيانات التدريب (Out-of-fold)، وبين العتبتين يكون القرار «غير محسوم» ويُحال لطبقات المحتوى والاستخبارات. البيانات: تدريب {{ url.data.train }} / اختبار {{ url.data.test }}.</p></div>
+{% endif %}
+{% if c2 %}{% set R = c2.results %}
+<div class="card mt"><h3>{{ icon('code') }}نموذج المحتوى V2 + الدمج V2 + Conformal — صفحات حقيقية قيست بنفس كود الموقع</h3>
+<p class="small"><b>السبب الجذري في محتوى V1:</b> صفحات «السليم» في PhiUSIIL كانت صفحات رئيسية تقريبًا، فتعلّم «صفحة دخول = تصيد» (صفحة دخولنا أخذت 89%)، وكانت الخصائص محسوبة ببرنامج مختلف عن الموقع (Train/Serve skew).
+<b>V2:</b> {{ c2.features|length }} خاصية من <code>page_features.py</code> نفسه، وصفحات دخول شرعية حقيقية ضمن البيانات، وتقسيم حسب الدومين (تدريب {{ c2.data.train.pages }} / معايرة {{ c2.data.calib.pages }} / اختبار {{ c2.data.test.pages }} صفحة).</p>
+<div style="overflow-x:auto"><table class="tbl"><tr><th>النموذج (صفحات الاختبار)</th><th>ROC-AUC</th><th>PR-AUC</th><th>F1</th><th>Precision</th><th>Recall</th><th>FPR</th><th>FNR</th><th>n</th></tr>
+{{ mrow('الرابط V2 وحده', R.url_v2_alone) }}{{ mrow('المحتوى V2 وحده', R.content_v2_alone) }}{{ mrow('الدمج V2', R.fusion_v2, 'رابط + محتوى + بصري') }}
+{{ mrow('الدمج V2 — صفحات الدخول فقط', R.login_pages_only.fusion_v2, R.login_pages_only.legit_login_pages ~ ' صفحة دخول شرعية / ' ~ R.login_pages_only.phish_login_pages ~ ' مزيفة') }}
+{{ mrow('المحتوى V2 — صفحات الدخول فقط', R.login_pages_only.content_v2) }}</table></div>
+<dl class="kv mt"><dt>Conformal (α تصيد {{ 0.05 }}، α سليم 0.01)</dt><dd>نسبة الحسم {{ (R.fusion_v2_conformal.coverage*100)|round(1) }}% · الدقة عند الحسم {{ (R.fusion_v2_conformal.decided.accuracy*100)|round(1) }}% · إنذار خاطئ عند الحسم {{ (R.fusion_v2_conformal.decided.fpr*100)|round(2) }}%</dd>
+<dt>التحليل البصري</dt><dd>أيقونات مرجعية لـ {{ R.visual.brands_with_reference_icons }} علامة · تطابقات خاطئة على صفحات سليمة: {{ R.visual.test_legit_false_matches }}</dd></dl>
+{% if R.v1_vs_v2_eval_pass %}{% set E = R.v1_vs_v2_eval_pass %}
+<h3 class="mt">قبل/بعد على نفس الصفحات ({{ E.pages }} صفحة، {{ E.phishing }} تصيد) — النظام القديم مقابل الجديد</h3>
+<div style="overflow-x:auto"><table class="tbl"><tr><th>المكوّن</th><th>ROC-AUC</th><th>PR-AUC</th><th>F1</th><th>Precision</th><th>Recall</th><th>FPR</th><th>FNR</th><th>n</th></tr>
+{% for part, nm in (('url','الرابط'),('content','المحتوى'),('fusion','الدمج'),('fusion_login_pages_only','الدمج — صفحات الدخول')) %}
+{{ mrow(nm ~ ' V1', E.v1[part]) }}{{ mrow(nm ~ ' V2', E.v2[part]) }}{% endfor %}</table></div>{% endif %}
+<p class="small muted">أهم الخصائص (انخفاض ROC-AUC عند خلطها): {% for k, v in c2.permutation_importance_auc.items() %}{{ k }} ({{ v }}){{ '، ' if not loop.last }}{% endfor %}</p></div>
+{% endif %}
+<h3 class="mt">السجل: نتائج الإصدار الأول (V1)</h3>
 {% if c %}
 <div class="card mt"><h3>{{ icon('grid') }}مقارنة النماذج على نفس صفحات الاختبار ({{ c.data.test }} صفحة، دومينات لم تُرَ في التدريب) {{ status('model') }}</h3>
 <div class="tbl"><table><tr><th>النموذج</th><th>ROC-AUC</th><th>PR-AUC</th><th>F1</th><th>Precision</th><th>Recall</th><th>FPR</th></tr>
@@ -26,7 +57,7 @@
 <p class="small">نعطي صفحات التصيد في الاختبار نفس حجم وعدد روابط صفحة شرعية نموذجية، ثم نقيس نسبة الاكتشاف:</p>
 <div class="tbl"><table><tr><th>النموذج</th><th>قبل</th><th>بعد الهجوم</th></tr>
 {% for k, v in c.adversarial_cloned_kit.items() %}<tr><td>{{ 'كل الخصائص' if k=='full' else 'الخصائص المتينة (المعتمد)' }}</td><td>{{ (v.recall_before*100)|round(1) }}%</td>
-<td><b style="color:{{ '#e5484d' if v.recall_after < 0.5 else '#12b76a' }}">{{ (v.recall_after*100)|round(1) }}%</b></td></tr>{% endfor %}</table></div>
+<td><b style="color:{{ 'var(--bad)' if v.recall_after < 0.5 else 'var(--good)' }}">{{ (v.recall_after*100)|round(1) }}%</b></td></tr>{% endfor %}</table></div>
 <p class="small muted mt-s">لهذا السبب اعتمدنا النموذج المتين رغم أن النموذج الكامل أعلى قليلًا على بيانات الاختبار.</p></div>
 <div class="card"><h3>{{ icon('link') }}اختبار هجومي على نموذج الروابط ({{ c.adversarial_url.n }} رابط تصيد)</h3>
 <div class="tbl"><table><tr><th>التعديل على الرابط</th><th>نسبة الاكتشاف</th></tr>

@@ -1,0 +1,287 @@
+{
+ "model_version": "url-v2.0",
+ "model": "stacking(char 3-5gram tfidf+logreg, lexical HGB) + isotonic",
+ "trained_utc": "2026-12-05 14:51",
+ "lexical_features": [
+  "url_len",
+  "host_len",
+  "path_len",
+  "query_len",
+  "n_subdomains",
+  "host_dots",
+  "host_hyphens",
+  "host_digits",
+  "host_digit_ratio",
+  "host_entropy",
+  "reg_label_len",
+  "suffix_len",
+  "suffix_common",
+  "is_ip",
+  "has_port",
+  "has_punycode",
+  "is_hosting_platform",
+  "path_depth",
+  "path_digits",
+  "path_digit_ratio",
+  "path_has_file_ext",
+  "path_double_slash",
+  "n_query_params",
+  "n_special",
+  "has_at",
+  "pct_encoded",
+  "host_kw_hits",
+  "path_kw_hits",
+  "brand_not_owner",
+  "n_tokens",
+  "longest_token"
+ ],
+ "portable": true,
+ "data": {
+  "train": 74275,
+  "test": 29334,
+  "train_phishing": 37447,
+  "test_phishing": 15399,
+  "train_by_source": {
+   "phish_phiusiil": 23744,
+   "legit_sitemap": 12584,
+   "legit_phiusiil_home": 11388,
+   "legit_github_homepage": 8174,
+   "phish_pdb": 7132,
+   "phish_pdb_hosted": 6571,
+   "legit_hosted": 4650,
+   "legit_commoncrawl": 32
+  },
+  "test_by_source": {
+   "phish_phiusiil": 5781,
+   "legit_github_homepage": 5029,
+   "phish_pdb": 4835,
+   "phish_pdb_hosted": 4783,
+   "legit_sitemap": 3098,
+   "legit_hosted": 2964,
+   "legit_phiusiil_home": 2823,
+   "legit_commoncrawl": 21
+  }
+ },
+ "root_cause_v1": "shared-hosting platforms: 8542 phishing vs 36 legit URLs in v1 training data",
+ "decision": {
+  "phishing_if_p_at_least": 0.8262,
+  "legit_if_p_below": 0.2343,
+  "else": "unknown",
+  "target_fpr": 0.02,
+  "target_miss": 0.05
+ },
+ "comparison": {
+  "all test rows": {
+   "v1": {
+    "n": 29334,
+    "accuracy": 0.7153,
+    "precision": 0.6862,
+    "recall": 0.8433,
+    "f1": 0.7567,
+    "fpr": 0.4261,
+    "fnr": 0.1567,
+    "roc_auc": 0.7998,
+    "pr_auc": 0.78
+   },
+   "v2": {
+    "n": 29334,
+    "accuracy": 0.8677,
+    "precision": 0.9737,
+    "recall": 0.7687,
+    "f1": 0.8591,
+    "fpr": 0.023,
+    "fnr": 0.2313,
+    "roc_auc": 0.9617,
+    "pr_auc": 0.9678
+   }
+  },
+  "v1-era test rows (PhiUSIIL + sitemaps)": {
+   "v1": {
+    "n": 11723,
+    "accuracy": 0.8514,
+    "precision": 0.9667,
+    "recall": 0.7236,
+    "f1": 0.8277,
+    "fpr": 0.0242,
+    "fnr": 0.2764,
+    "roc_auc": 0.9494,
+    "pr_auc": 0.9529
+   },
+   "v2": {
+    "n": 11723,
+    "accuracy": 0.821,
+    "precision": 0.9735,
+    "recall": 0.6547,
+    "f1": 0.7829,
+    "fpr": 0.0173,
+    "fnr": 0.3453,
+    "roc_auc": 0.9411,
+    "pr_auc": 0.9447
+   }
+  },
+  "legit sites on hosting platforms": {
+   "v1": {
+    "n": 2964,
+    "accuracy": 0.0314,
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "fpr": 0.9686,
+    "fnr": null
+   },
+   "v2": {
+    "n": 2964,
+    "accuracy": 0.9636,
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "fpr": 0.0364,
+    "fnr": null
+   }
+  },
+  "legit project/portfolio homepages": {
+   "v1": {
+    "n": 5029,
+    "accuracy": 0.4188,
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "fpr": 0.5812,
+    "fnr": null
+   },
+   "v2": {
+    "n": 5029,
+    "accuracy": 0.9783,
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "fpr": 0.0217,
+    "fnr": null
+   }
+  },
+  "fresh phishing on hosting platforms": {
+   "v1": {
+    "n": 4783,
+    "accuracy": 0.9914,
+    "precision": 1.0,
+    "recall": 0.9914,
+    "f1": 0.9957,
+    "fpr": null,
+    "fnr": 0.0086
+   },
+   "v2": {
+    "n": 4783,
+    "accuracy": 0.8727,
+    "precision": 1.0,
+    "recall": 0.8727,
+    "f1": 0.932,
+    "fpr": null,
+    "fnr": 0.1273
+   }
+  },
+  "fresh phishing (own domains)": {
+   "v1": {
+    "n": 4835,
+    "accuracy": 0.8399,
+    "precision": 1.0,
+    "recall": 0.8399,
+    "f1": 0.913,
+    "fpr": null,
+    "fnr": 0.1601
+   },
+   "v2": {
+    "n": 4835,
+    "accuracy": 0.8021,
+    "precision": 1.0,
+    "recall": 0.8021,
+    "f1": 0.8902,
+    "fpr": null,
+    "fnr": 0.1979
+   }
+  },
+  "adversarial: credential/brand words removed from path": {
+   "v1": {
+    "recall_before": 0.8443,
+    "recall_after": 0.884
+   },
+   "v2": {
+    "recall_before": 0.7783,
+    "recall_after": 0.7473
+   }
+  }
+ },
+ "reputation": {
+  "enabled": true,
+  "source": "Tranco top-1M (file in data/raw/external)",
+  "top_n": 1000,
+  "chosen_on": "train OOF",
+  "max_extra_leak": 0.005,
+  "effects": {
+   "train": {
+    "phish_leaked_before": 0.0468,
+    "phish_leaked_after": 0.0498,
+    "legit_flagged_before": 0.0187,
+    "legit_flagged_after": 0.0187,
+    "legit_unknown_before": 0.2826,
+    "legit_unknown_after": 0.2822,
+    "phish_hit": 71,
+    "legit_hit": 41
+   },
+   "test": {
+    "phish_leaked_before": 0.056,
+    "phish_leaked_after": 0.056,
+    "legit_flagged_before": 0.0242,
+    "legit_flagged_after": 0.0241,
+    "legit_unknown_before": 0.2861,
+    "legit_unknown_after": 0.2858,
+    "phish_hit": 0,
+    "legit_hit": 3
+   },
+   "challenge": {
+    "phish_leaked_before": 0.0,
+    "phish_leaked_after": 0.0,
+    "legit_flagged_before": 0.4444,
+    "legit_flagged_after": 0.2222,
+    "legit_unknown_before": 0.3333,
+    "legit_unknown_after": 0.0741,
+    "phish_hit": 0,
+    "legit_hit": 18
+   },
+   "s2_phishing": {
+    "phish_leaked_before": 0.0082,
+    "phish_leaked_after": 0.0082,
+    "legit_flagged_before": 0.0,
+    "legit_flagged_after": 0.0,
+    "legit_unknown_before": 0.0,
+    "legit_unknown_after": 0.0,
+    "phish_hit": 0,
+    "legit_hit": 0
+   }
+  }
+ },
+ "evaluation": {
+  "test_coverage": 0.7703,
+  "test_decided_metrics": {
+   "n": 22595,
+   "accuracy": 0.9595,
+   "precision": 0.9737,
+   "recall": 0.9521,
+   "f1": 0.9628,
+   "fpr": 0.0315,
+   "fnr": 0.0479,
+   "roc_auc": 0.9846,
+   "pr_auc": 0.9876
+  }
+ },
+ "test_metrics": {
+  "n": 29334,
+  "accuracy": 0.8677,
+  "precision": 0.9737,
+  "recall": 0.7687,
+  "f1": 0.8591,
+  "fpr": 0.023,
+  "fnr": 0.2313,
+  "roc_auc": 0.9617,
+  "pr_auc": 0.9678
+ }
+}
