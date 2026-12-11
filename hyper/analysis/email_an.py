@@ -266,6 +266,9 @@ def _parts(msg):
         disp = (part.get("Content-Disposition") or "").lower()
         if fn or "attachment" in disp:
             atts.append((fn or "attachment.bin", part.get_payload(decode=True) or b"", ctype))
+        elif ctype.startswith("image/") and (part.get("Content-ID") or "inline" in disp):
+            # inline picture (cid:) — the usual carrier of a QR code in "quishing" mails
+            atts.append((f"inline-image-{len(atts) + 1}.{ctype.split('/')[-1][:4]}", part.get_payload(decode=True) or b"", ctype))
         elif ctype == "text/plain":
             text.append(part.get_content() if hasattr(part, "get_content") else str(part.get_payload()))
         elif ctype == "text/html":
@@ -429,16 +432,24 @@ def analyze(raw, finder, scan_links=None, max_links=5):
         add("html_form_in_mail", "high", "الرسالة نفسها تحتوي على نموذج إدخال بيانات.", 20)
 
     # --- attachments
-    att_out = []
+    att_out, qr_urls = [], []
     for fn, data, ctype in atts[:10]:
         r = files.analyze(data, fn)
+        q = (r.get("details") or {}).get("qr") or {}
         att_out.append({"filename": r["filename"], "size": r["size"], "type": r["type_ar"], "sha256": r["sha256"],
-                        "verdict": r["verdict"], "score": r["score"],
+                        "verdict": r["verdict"], "score": r["score"], "qr_urls": q.get("urls", []),
                         "evidence": [e["description"] for e in r["evidence"]][:6]})
+        qr_urls += [u for u in q.get("urls", []) if u not in qr_urls]
         if r["verdict"] in ("Dangerous", "Suspicious"):
             add("bad_attachment", "high" if r["verdict"] == "Dangerous" else "medium",
                 f"المرفق «{r['filename']}»: " + (r["evidence"][0]["description"] if r["evidence"] else r["verdict"]),
                 35 if r["verdict"] == "Dangerous" else 15, "file")
+
+    if qr_urls:
+        # the link is hidden inside a picture, so mail filters that read text never see it: scan it first
+        links = qr_urls + [u for u in links if u not in qr_urls]
+        add("qr_in_email", "medium", f"الرسالة تحتوي صورة برمز QR يقود إلى {len(qr_urls)} رابط (تقنية Quishing لإخفاء الرابط عن فلاتر النص): "
+            + "، ".join(qr_urls[:2]), 12, "url")
 
     # --- links -> URL engine
     link_results = []
@@ -460,7 +471,7 @@ def analyze(raw, finder, scan_links=None, max_links=5):
     from . import engine
     GROUP = {"dmarc_fail": "auth", "no_dmarc": "auth", "spf_fail": "auth", "dkim_fail": "auth",
              "phishing_language": "text", "text_model": "text", "bad_attachment": "file", "malicious_link": "link",
-             "link_text_mismatch": "link", "url_shortener": "link", "html_form_in_mail": "link"}
+             "link_text_mismatch": "link", "qr_in_email": "link", "url_shortener": "link", "html_form_in_mail": "link"}
     ops = [{"layer": e["type"], "group": GROUP.get(e["type"], "sender"), "state": "bad" if e["points"] >= 10 else "warn",
             "points": e["points"], "note": e["description"]} for e in ev]
     if (dm or {}).get("result") == "pass" or ((spf or {}).get("result") == "pass" and any(d.get("result") == "pass" for d in dk)):

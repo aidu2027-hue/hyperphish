@@ -413,6 +413,13 @@ def analyze(data, filename="file", depth=0, vt_lookup=True):
             out["details"]["script"] = _script_like(data, ev, kind)
         elif kind in ("zip", "jar", "apk"):
             out["details"]["archive"] = _zip(data, ev, depth)
+        elif kind == "image" and depth == 0:
+            from . import qr as _qr
+            q = _qr.analyze_image(data)
+            if q.get("codes"):
+                out["details"]["qr"] = {k: q[k] for k in ("codes", "urls", "width", "height", "format")}
+                for e in q["evidence"]:
+                    ev.append((e["type"], e["severity"], e["description"], e["points"]))
         elif kind == "lnk":
             if re.search(rb"p\x00o\x00w\x00e\x00r\x00s\x00h\x00e\x00l\x00l|c\x00m\x00d\x00\.\x00e\x00x\x00e", data.lower()):
                 ev.append(("lnk_command", "high", "اختصار LNK يشغّل PowerShell/CMD.", 30))
@@ -421,6 +428,8 @@ def analyze(data, filename="file", depth=0, vt_lookup=True):
 
     urls = sorted({u.decode("latin-1").rstrip(".,);'\"") for u in URL_RE.findall(data[:5_000_000])})[:30]
     ips = sorted({i.decode() for i in IP_RE.findall(data[:5_000_000])} - {"0.0.0.0", "127.0.0.1"})[:20]
+    qurls = (out["details"].get("qr") or {}).get("urls") or []
+    urls = (qurls + [u for u in urls if u not in qurls])[:30]
     out["iocs"] = {"urls": urls, "ips": ips}
 
     y = yara_scan(data) if depth == 0 else {"engine": "-", "matches": []}

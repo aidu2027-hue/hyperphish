@@ -91,6 +91,20 @@ class Accounts(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn("معنى الأحكام", r.get_data(as_text=True))
 
+    def test_qr_upload_page(self):
+        import io as _io
+        a = self.client()
+        a.post("/login", data={"username": "admin", "password": "AdminPass123"})
+        fx = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "qr", "code0.png")
+        r = a.post("/qr", data={"image": (open(fx, "rb"), "code0.png")}, content_type="multipart/form-data")
+        self.assertEqual(r.status_code, 200)
+        html = r.get_data(as_text=True)
+        from hyper.analysis import qr as _qr
+        self.assertTrue(("example.com/login?id=12345" in html) if _qr.available() else ("غير مفعّل" in html))
+        r = a.post("/qr", data={"image": (_io.BytesIO(b"junk"), "x.png")}, content_type="multipart/form-data")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(a.post("/qr", data={}, content_type="multipart/form-data").status_code, 302)
+
     def test_assistant_page_for_email_and_file_items(self):
         eid = db.save_json_row("emails", {"user": "admin", "subject": "فاتورة", "sender": "x@evil.example", "from_domain": "evil.example",
                                           "verdict": "Suspicious", "score": 41,

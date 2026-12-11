@@ -11,6 +11,19 @@
   <p class="small">محتوى الرمز:</p><input name="url" id="qrurl" class="w100 mono" dir="ltr" readonly>
   <div class="row mt"><button class="btn">{{ icon('search') }}افحص الرابط بالمحرك الكامل</button></div></form>
 <div id="qrraw" class="mt"></div>
+<hr><h3>{{ icon('upload') }}تحليل الصورة على الخادم</h3>
+<p class="small muted">يدعم صورًا فيها عدة رموز أو رمز صغير أو مائل أو داخل لقطة شاشة، ويشرح ماذا يطلب الرمز منك (رابط، دفع، Wi-Fi، اتصال...). تُحلَّل الصورة في الذاكرة ولا تُخزَّن.</p>
+<form method="post" enctype="multipart/form-data" class="row"><input type="file" name="image" accept="image/*" required><button class="btn">{{ icon('search') }}حلّل الصورة</button></form>
+{% if res %}<div class="mt">
+{% if not res.available %}<div class="ev medium"><span class="t">فك الصور على الخادم غير مفعّل في هذه البيئة. استخدم الفك داخل المتصفح أعلاه.</span></div>
+{% elif res.error %}<div class="ev medium"><span class="t">تعذّر قراءة الصورة ({{ res.error }}).</span></div>
+{% elif not res.codes %}<div class="ev low"><span class="t">لم يُعثر على رمز QR أو باركود في «{{ res.filename }}» ({{ res.width }}×{{ res.height }}). جرّب صورة أوضح أو اقتصّ الرمز.</span></div>
+{% else %}<p class="small">«{{ res.filename }}» — {{ res.width }}×{{ res.height }} — عدد الرموز: <b>{{ res.codes|length }}</b></p>
+{% for c in res.codes %}<div class="card mt-s"><p class="small"><span class="chip">{{ c.analysis.kind_ar }}</span> <span class="muted">{{ c.format }}</span></p>
+<p class="mono" dir="ltr" style="word-break:break-all">{{ c.text }}</p>
+{% for e in c.analysis.evidence %}<div class="ev {{ e.severity }}"><span class="t">{{ e.description }}</span></div>{% endfor %}
+{% for u in c.analysis.urls %}<form method="post" action="{{ url_for('pages.scan') }}" onsubmit="busy(this)" class="row mt-s"><input type="hidden" name="source" value="qr"><input type="hidden" name="full" value="1"><input type="hidden" name="infra" value="1"><input type="hidden" name="vt" value="1"><input type="hidden" name="url" value="{{ u }}"><button class="btn">{{ icon('search') }}افحص الرابط: <span class="mono small trunc" style="max-width:260px">{{ u }}</span></button></form>{% endfor %}
+</div>{% endfor %}{% endif %}</div>{% endif %}
 </div>
 <div class="card"><h3>{{ icon('lock') }}كيف يعمل؟</h3><p class="small">يُفك الرمز <b>داخل متصفحك</b> (مكتبة jsQR)، ولا يُفتح الرابط. ثم يُرسل الرابط لمحرك الفحص الكامل (النموذج، تقليد الدومين، المحتوى، البنية التحتية، المصادر، VirusTotal) ويُوسم بأنه وصل عبر QR.</p>
 <p class="small muted">Quishing: رموز QR في رسائل البريد والملصقات تُستخدم لتجاوز فلاتر الروابط ونقل الضحية للهاتف.</p></div>

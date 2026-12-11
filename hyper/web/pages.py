@@ -515,10 +515,20 @@ def file_detail(fid):
     return render_template("file_detail.html", active="files", f=f, r=f["result"])
 
 
-@bp.route("/qr")
+@bp.route("/qr", methods=["GET", "POST"])
 def qr():
+    res = None
+    if request.method == "POST":
+        data, name = _upload("image")
+        if not data:
+            flash("اختر صورة تحتوي رمز QR.", "error")
+            return redirect(url_for("pages.qr"))
+        from ..analysis import qr as qr_an
+        res = qr_an.analyze_image(data)
+        res["filename"] = os.path.basename(name or "image")[:120]
+        db.audit(_u(), "تحليل صورة QR", res["filename"])
     rows = db.query("SELECT id,created_at,url,verdict,score FROM scans WHERE source='qr' ORDER BY id DESC LIMIT 30")
-    return render_template("qr.html", active="qr", rows=rows)
+    return render_template("qr.html", active="qr", rows=rows, res=res)
 
 
 # ------------------------------------------------------------------ threat hunting
