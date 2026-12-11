@@ -79,6 +79,7 @@ def build(s):
               ("مصادر التهديد", "مُدرج" if intel.get("hits") else "غير مُدرج")]
     chain = (((L.get("content") or {}).get("facts") or {}).get("redirect_chain")) or []
     return {"level": level, "score": gauge_score(level, p if u.get("status") == "ok" else None), "label": LEVELS[level][0], "recommendation": LEVELS[level][1], "prob": p, "summary": summary,
+            "score_note": score_note(level, gauge_score(level, p if u.get("status") == "ok" else None), p if u.get("status") == "ok" else None),
             "evidence": ev, "anatomy": anatomy(s["url"], s.get("reg_domain")), "domain": domain, "redirects": chain,
             "factors": [f for f in (u.get("top_factors") or [])][:8], "model": u.get("model_version"), "model_ok": u.get("status") == "ok",
             "step": {"Safe": 1, "Unknown": 2, "Suspicious": 3, "Dangerous": 4}[level]}
@@ -94,10 +95,22 @@ def gauge_score(level, prob=None, fallback=None):
     return max(lo, min(hi, base))
 
 
+def score_note(level, score, prob):
+    """One sentence that says how the dial number relates to the raw model probability, so the two numbers never look contradictory."""
+    lo, hi = RANGES[level]
+    if prob is None:
+        return f"لا يوجد احتمال من النموذج لهذا التحليل، فالدرجة ({score}) تمثّل منتصف نطاق الحكم «{LEVELS[level][0]}» ({lo}–{hi})."
+    raw = round(prob * 100)
+    if raw == score:
+        return f"الدرجة ({score}) تساوي احتمال النموذج ({raw}%) لأنه يقع داخل نطاق الحكم «{LEVELS[level][0]}» ({lo}–{hi})."
+    return (f"احتمال النموذج الخام {raw}%، أما الدرجة ({score}) فتُحصر في نطاق الحكم النهائي «{LEVELS[level][0]}» ({lo}–{hi}). "
+            "الحكم يستند إلى عتبات النموذج والأدلة الأخرى لا إلى الاحتمال وحده، لذلك لا يوجد تعارض بين الرقمين.")
+
+
 def content_gauge(c):
     """Verdict level + score for the PAGE CONTENT result only (content-only model + rule evidence; no URL/domain information)."""
     if (c or {}).get("status") != "ok":
-        return {"level": "Unknown", "score": gauge_score("Unknown"), "label": LEVELS["Unknown"][0], "prob": None}
+        return {"level": "Unknown", "score": gauge_score("Unknown"), "label": LEVELS["Unknown"][0], "prob": None, "score_note": score_note("Unknown", gauge_score("Unknown"), None)}
     po, rules = c.get("page_only"), c.get("score") or 0
     prob = po["prob_phishing"] if po else (c.get("model") or {}).get("prob_phishing")
     dec = po["decision"] if po else None
@@ -110,7 +123,8 @@ def content_gauge(c):
         level = "Safe"
     else:
         level = "Unknown"
-    return {"level": level, "score": gauge_score(level, prob, rules), "label": LEVELS[level][0], "prob": prob}
+    sc = gauge_score(level, prob, rules)
+    return {"level": level, "score": sc, "label": LEVELS[level][0], "prob": prob, "score_note": score_note(level, sc, prob)}
 
 
 def qr_gauge(analysis):

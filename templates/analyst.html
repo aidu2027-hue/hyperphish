@@ -18,7 +18,7 @@
   <pre class="report mt">{{ qa.text }}</pre>
   {% if qa.more and qa.more|length > 0 and qa.provider == 'extractive' %}<details class="mt-s"><summary class="small muted">النص الكامل للمقاطع</summary>{% for m in qa.more %}<p class="small"><b>[{{ m.n }}] {{ m.title }}</b><br>{{ m.text }}</p>{% endfor %}</details>{% endif %}
   {% if qa.sources %}<p class="small muted mt-s">المصادر: {% for x in qa.sources %}<span class="chip">[{{ x.n }}] {{ x.title }}</span> {% endfor %}</p>{% endif %}
-  <p class="small muted">{% if qa.provider == 'gemini' %}صِيغت الإجابة بنموذج Gemini وتحققنا آليًا من أنها لا تخرج عن المقاطع.{% elif qa.provider == 'ollama' %}صِيغت الإجابة بنموذج محلي (Ollama) وتحققنا آليًا من التزامها بالمقاطع.{% else %}إجابة استرجاعية: مقاطع من المصادر كما هي، بدون توليد.{% endif %}{% if qa.note %} {{ qa.note }}{% endif %}</p>
+  <p class="small muted">{% if qa.provider == 'gemini' %}صِيغت الإجابة بنموذج Gemini وتحققنا آليًا من أنها لا تخرج عن المقاطع.{% elif qa.provider == 'ollama' %}صِيغت الإجابة بنموذج محلي (Ollama) وتحققنا آليًا من التزامها بالمقاطع.{% else %}إجابة استرجاعية: مقاطع من المصادر كما هي، بدون توليد.{% endif %}{% if g.user and g.user.role == 'admin' and qa.llm_error %} <span class="muted">[للمدير: {{ qa.llm_error }}]</span>{% endif %}</p>
   {% endif %}
 {% if report %}
   <hr><h3>{{ icon('spark') }}تقرير التحقيق <span class="end small muted">{{ report.engine }}</span></h3>
@@ -27,11 +27,11 @@
 {% endif %}
 </div>
 <div class="card"><h3>{{ icon('link') }}اختر عنصرًا</h3>
-<p class="small mb"><span class="live"><i style="background:{{ 'var(--good)' if (llm.gemini or llm.providers) else 'var(--unk)' }}"></i>النموذج اللغوي: {{ ('مفعّل: ' ~ llm.providers|join('، ')) if llm.providers else 'غير مفعّل (إجابات استرجاعية)' }}</span></p>
+<p class="small mb"><span class="live"><i style="background:{{ 'var(--good)' if llm.providers else 'var(--unk)' }}"></i>النموذج اللغوي: {{ ('مفعّل: ' ~ llm.providers|join('، ')) if llm.providers else 'لا يُستخدم — الإجابات من قاعدة المعرفة المحلية بالبحث والاسترجاع' }}</span></p>
 {% if g.user and g.user.role == 'admin' %}<p class="small"><button type="button" class="btn small" id="llmchk">اختبار اتصال Gemini</button> <span id="llmres" class="small muted"></span></p>
 <script>document.getElementById('llmchk').onclick=function(){var o=document.getElementById('llmres');o.textContent='جارٍ الاختبار الفعلي (قد يستغرق حتى دقيقة)…';fetch('{{ url_for("pages.analyst_llm_check") }}',{method:'POST'}).then(function(r){return r.json()}).then(function(d){var g=d.gemini||{},m=[];(g.tried||[]).forEach(function(x){m.push(x.model+': '+(x.status||'لا رد')+' / '+x.ms+'ms'+(x.error?' ('+x.error+')':''))});var s=d.ok?('يعمل عبر '+d.model+' ('+d.latency_ms+'ms)'+(d.validated?'، والإجابة اجتازت التحقق':'، لكن إجابة الاختبار لم تجتز التحقق')):('لا يعمل: '+(d.error||''));if(m.length)s+=' — المحاولات: '+m.join(' | ');if(g.list_error)s+=' — قائمة الموديلات: '+g.list_error;['hf','openai'].forEach(function(k){if(d[k])s+=' — '+k+': '+(d[k].ok?'يعمل':'فشل '+(d[k].error||''))});o.textContent=s}).catch(function(){o.textContent='تعذّر الاتصال بالخادم (ربما انتهت مهلة الدالة)'})};</script>{% endif %}
 {% if llm.providers %}<p class="small muted">المزودات المفعّلة: {{ llm.providers|join('، ') }}. إن تعطلت كلها يعمل المساعد بالإجابات المسترجعة من قاعدة المعرفة.</p>{% endif %}
-{% if llm.gemini %}<p class="small muted">عند تفعيل Gemini يُرسل نص السؤال والمقاطع المسترجعة فقط (مع إخفاء عناوين البريد).</p>{% endif %}
+{% if llm.gemini_ok %}<p class="small muted">عند تفعيل Gemini يُرسل نص السؤال والمقاطع المسترجعة فقط (مع إخفاء عناوين البريد).</p>{% endif %}
 <h4 class="small muted">روابط</h4>
 <div class="tbl"><table>{% for r in risky %}<tr><td><a href="?scan={{ r.id }}">#{{ r.id }}</a></td><td>{{ verdict(r.verdict) }}</td><td><span class="trunc mono small" style="max-width:150px">{{ r.url }}</span></td></tr>
 {% else %}<tr><td>{{ empty('لا توجد فحوصات بعد.') }}</td></tr>{% endfor %}</table></div>

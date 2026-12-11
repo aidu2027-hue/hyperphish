@@ -1,0 +1,80 @@
+{
+ "data": {
+  "pages": 86,
+  "domains": 72,
+  "by_intent": {
+   "banking_fraud": 3,
+   "credential_theft": 50,
+   "crypto_theft": 23,
+   "malware_delivery": 4,
+   "scam_other": 6
+  }
+ },
+ "cv": "StratifiedGroupKFold k=3 grouped by registered domain, 5 repeats, out-of-fold scores",
+ "models": {
+  "credential_theft": {
+   "members": [
+    "credential_theft"
+   ],
+   "positives": 50,
+   "negatives": 36,
+   "cv_roc_auc": 0.9556,
+   "cv_average_precision": 0.9658,
+   "threshold": 0.48,
+   "cv_precision": 0.804,
+   "cv_recall": 0.976,
+   "cv_f1": 0.881,
+   "rules_precision": 0.971,
+   "rules_recall": 0.68,
+   "rules_f1": 0.8,
+   "deploy": true
+  },
+  "financial_theft": {
+   "members": [
+    "crypto_theft",
+    "banking_fraud"
+   ],
+   "positives": 26,
+   "negatives": 60,
+   "cv_roc_auc": 0.9509,
+   "cv_average_precision": 0.8837,
+   "threshold": 0.36,
+   "cv_precision": 0.792,
+   "cv_recall": 0.877,
+   "cv_f1": 0.83,
+   "rules_precision": 1.0,
+   "rules_recall": 0.5,
+   "rules_f1": 0.667,
+   "deploy": true
+  },
+  "malware_scam": {
+   "members": [
+    "malware_delivery",
+    "scam_other"
+   ],
+   "positives": 10,
+   "negatives": 76,
+   "cv_roc_auc": 0.9518,
+   "cv_average_precision": 0.8642,
+   "threshold": 0.24,
+   "cv_precision": 0.675,
+   "cv_recall": 0.78,
+   "cv_f1": 0.708,
+   "rules_precision": 0.242,
+   "rules_recall": 0.8,
+   "rules_f1": 0.372,
+   "deploy": false
+  }
+ },
+ "gate": {
+  "min_positives": 15,
+  "min_auc": 0.8,
+  "min_precision": 0.75,
+  "must_beat_rules_f1": true
+ },
+ "labels_by": [
+  "claude-review-2026-12-11",
+  "claude-review-2026-12-11b"
+ ],
+ "caveat": "labels were assigned by one reviewer (not independent annotators) and the keyword rules were tuned on these same pages, so rule scores are optimistic"
+}

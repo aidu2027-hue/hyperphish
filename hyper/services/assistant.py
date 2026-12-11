@@ -19,7 +19,7 @@ import requests
 
 from . import rag
 
-GEMINI_MODEL = (os.environ.get("GEMINI_MODEL") or "gemini-2.5-flash").strip()
+GEMINI_MODEL = (os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash").strip()
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 LLM_TIMEOUT = float(os.environ.get("HYPER_LLM_TIMEOUT", "15"))         # generation can take several seconds on free tiers
 USER_LLM_PER_HOUR = int(os.environ.get("HYPER_LLM_PER_USER_HOUR", "30"))
@@ -334,89 +334,151 @@ def _prompt(question, passages):
 
 
 _MODEL_CACHE = {}
-_PREF = ("gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash-lite", "gemini-1.5-flash")
+_STATE = {}                      # last real outcome of a Gemini call: {"ok": bool, "at": ts, "model": str, "err": str}
 _BASE = "https://generativelanguage.googleapis.com/v1beta"
+_VER = re.compile(r"^gemini-(\d+(?:\.\d+)?)-flash(-lite)?$")
+_SKIP = ("image", "tts", "live", "audio", "preview", "exp", "thinking", "embedding", "robotics", "computer", "gemma")
 
 
 def _list_models():
     """Models this key can call with generateContent (names only, no key material)."""
-    r = requests.get(f"{_BASE}/models", params={"pageSize": 200}, timeout=LLM_TIMEOUT, headers={"x-goog-api-key": _gemini_key()})
+    r = requests.get(f"{_BASE}/models", params={"pageSize": 200}, timeout=(5, LLM_TIMEOUT), headers={"x-goog-api-key": _gemini_key()})
     if r.status_code != 200:
         raise RuntimeError(f"gemini http {r.status_code} (list models)")
     return [m["name"].split("/", 1)[-1] for m in r.json().get("models", []) if "generateContent" in (m.get("supportedGenerationMethods") or [])]
+
+
+def _rank(avail):
+    """Flash models this key can use, best first: newest stable version (lite before full: lower latency, larger free quota),
+    then the *-latest aliases, then any other plain flash. Google retires old versions for new keys, so names are never hard-coded."""
+    st = []
+    for m in avail:
+        g = _VER.match(m)
+        if g:
+            st.append((-float(g.group(1)), 0 if g.group(2) else 1, m))
+    out = [m for _, _, m in sorted(st)]
+    out += [m for m in ("gemini-flash-lite-latest", "gemini-flash-latest") if m in avail and m not in out]
+    out += sorted(m for m in avail if "flash" in m and not any(x in m for x in _SKIP) and m not in out)
+    return out
 
 
 def _pick_model(available):
     want = (os.environ.get("GEMINI_MODEL") or "").strip()
     if want and want in available:
         return want
-    for m in _PREF:
-        if m in available:
-            return m
-    flash = sorted(m for m in available if "flash" in m and "preview" not in m and "image" not in m and "tts" not in m)
-    return flash[0] if flash else (available[0] if available else None)
+    r = _rank(available)
+    return r[0] if r else (available[0] if available else None)
 
 
-def _post_gemini(model, question, passages):
-    cfg = {"temperature": 0.1, "maxOutputTokens": 600}
+def _hints(r, model):
+    """Replacement models named in Google's own 404 text ('... use models/gemini-3.5-flash ...')."""
+    try:
+        msg = str((r.json().get("error") or {}).get("message") or "")
+    except Exception:
+        return []
+    out = []
+    for m in re.findall(r"models/([A-Za-z0-9._\-]+)", msg) + re.findall(r"\b(gemini-[A-Za-z0-9._\-]+)", msg):
+        m = m.rstrip(".-")
+        if m != model and m not in out:
+            out.append(m)
+    return out
+
+
+def _think_cfg(model):
+    """Gemini 3.x: thinkingLevel; 2.5 flash: thinkingBudget 0. Without it hidden thinking can use the whole output budget and the time limit."""
+    g = re.match(r"gemini-(\d+)", model)
+    if "latest" in model or (g and int(g.group(1)) >= 3):
+        return {"thinkingLevel": "minimal"}
     if "2.5" in model and "pro" not in model:
-        cfg["thinkingConfig"] = {"thinkingBudget": 0}        # otherwise thinking tokens can eat the whole output budget
-    return requests.post(GEMINI_URL.format(model=model), timeout=LLM_TIMEOUT,
-                         headers={"x-goog-api-key": _gemini_key(), "Content-Type": "application/json"},
-                         json={"systemInstruction": {"parts": [{"text": SYSTEM}]},
-                               "contents": [{"role": "user", "parts": [{"text": _prompt(question, passages)}]}],
-                               "generationConfig": cfg})
+        return {"thinkingBudget": 0}
+    return None
+
+
+def _post_gemini(model, question, passages, probe=False, timeout=None):
+    cfg = {"temperature": 0.1, "maxOutputTokens": 600}
+    contents = [{"role": "user", "parts": [{"text": _prompt(question, passages)}]}]
+    body = {"systemInstruction": {"parts": [{"text": SYSTEM}]}, "contents": contents}
+    if probe:
+        cfg = {"temperature": 0, "maxOutputTokens": 16}
+        body = {"contents": [{"role": "user", "parts": [{"text": "Reply with the single word OK."}]}]}
+    th = _think_cfg(model)
+    hdr = {"x-goog-api-key": _gemini_key(), "Content-Type": "application/json"}
+    tmo = (5, timeout or LLM_TIMEOUT)
+    for attempt in (0, 1):
+        c = dict(cfg)
+        if th and attempt == 0:
+            c["thinkingConfig"] = th
+        r = requests.post(GEMINI_URL.format(model=model), timeout=tmo, headers=hdr, json={**body, "generationConfig": c})
+        if r.status_code == 400 and attempt == 0 and th and "think" in _err_text(r).lower():
+            continue                                             # this model rejects the thinking setting: retry once without it
+        return r
 
 
 def _err_text(r):
     """Google's own error message (it never contains the key) so a failure can be diagnosed from the admin check."""
     try:
-        return str((r.json().get("error") or {}).get("message") or "")[:140].replace("\n", " ")
+        return str((r.json().get("error") or {}).get("message") or "")[:220].replace("\n", " ")
     except Exception:
         return ""
+
+
+def _note(ok, model=None, err=None):
+    import time
+    _STATE.update(ok=ok, at=time.time(), model=model or _STATE.get("model"), err=err or "")
 
 
 def _call_gemini(question, passages):
     import time
     if _MODEL_CACHE.get("cool", 0) > time.time():
-        raise RuntimeError("gemini http 429 (cooldown after quota error)")
+        raise RuntimeError("gemini cooldown (recent failure)")
     model = _MODEL_CACHE.get("m") or GEMINI_MODEL
     try:
         r = _post_gemini(model, question, passages)
     except requests.RequestException as e:                    # timeout / connection problem: do not make every question wait again
         _MODEL_CACHE["cool"] = time.time() + 60
+        _note(False, model, type(e).__name__)
         raise RuntimeError(f"gemini {type(e).__name__}")
     if r.status_code >= 500:
         _MODEL_CACHE["cool"] = time.time() + 60
     if r.status_code in (400, 404, 429):
-        # model unknown to this key (400/404) or ITS quota is used up (429; quotas are per model): try other available models
-        avail = _list_models()
+        # model retired/unknown for this key (400/404) or ITS quota is used up (429; quotas are per model): try the models Google names, then the ranked list
         tried = {model}
-        lite = sorted(m for m in avail if "lite" in m and "preview" not in m and "tts" not in m)
-        order = ([m for m in (_pick_model(avail),) + _PREF if m and m in avail] + sorted(m for m in avail if "flash" in m and "preview" not in m and "image" not in m and "tts" not in m))
-        if r.status_code == 429:
-            order = lite + order                                   # lite models normally have the largest free quota
+        order = _hints(r, model)
+        try:
+            avail = _list_models()
+            order += ([_pick_model(avail)] if r.status_code != 429 else []) + _rank(avail)
+            if r.status_code == 429:
+                order = [m for m in _rank(avail) if "lite" in m] + order
+            order = [m for m in order if m and m in avail] if avail else order
+        except Exception:
+            pass
         for cand in order:
-            if cand in tried or len(tried) >= 6:
+            if cand in tried or len(tried) >= 5:
                 continue
             tried.add(cand)
-            r2 = _post_gemini(cand, question, passages)
-            if r2.status_code != 404:
-                r = r2
+            try:
+                r2 = _post_gemini(cand, question, passages)
+            except requests.RequestException:
+                continue
             if r2.status_code == 200:
                 _MODEL_CACHE["m"] = cand
                 r = r2
                 break
+            if r2.status_code != 404:
+                r = r2
     if r.status_code == 429:
         _MODEL_CACHE["cool"] = time.time() + 120               # do not hammer a key whose quota is gone; fall back to extractive answers
     if r.status_code != 200:
         extra = _err_text(r)
+        _note(False, model, f"http {r.status_code}")
         raise RuntimeError(f"gemini http {r.status_code}" + (f": {extra}" if extra else ""))
     cands = r.json().get("candidates") or []
     parts = (cands[0].get("content") or {}).get("parts") if cands else None
-    text = "".join(p.get("text", "") for p in (parts or [])).strip()
+    text = "".join(p.get("text", "") for p in (parts or []) if not p.get("thought")).strip()
     if not text:
-        raise RuntimeError("empty")
+        _note(False, model, "empty")
+        raise RuntimeError("gemini empty answer")
+    _note(True, _MODEL_CACHE.get("m") or model)
     return text
 
 
@@ -529,23 +591,22 @@ def status():
             oll = False
     hf = bool(_hf_cfg()[1]) and mode in ("auto", "hf")
     oa = all(_gen_cfg()) and mode in ("auto", "openai")
-    return {"gemini": gem, "ollama": oll, "hf": hf, "openai": oa, "model": GEMINI_MODEL,
-            "providers": [n for n, ok in (("gemini", gem), ("openai", oa), ("hf", hf), ("ollama", oll)) if ok]}
+    import time
+    recent_fail = bool(_STATE) and _STATE.get("ok") is False and time.time() - _STATE.get("at", 0) < 600
+    gem_live = gem and not recent_fail                      # configured is not the same as working: do not claim an AI that just failed
+    return {"gemini": gem, "gemini_ok": gem_live, "ollama": oll, "hf": hf, "openai": oa, "model": _MODEL_CACHE.get("m") or GEMINI_MODEL,
+            "providers": [n for n, ok in (("gemini", gem_live), ("openai", oa), ("hf", hf), ("ollama", oll)) if ok]}
 
 
 def _probe_gemini(model, timeout):
     import time
     t0 = time.time()
-    cfg = {"temperature": 0, "maxOutputTokens": 16}
-    if "2.5" in model and "pro" not in model:
-        cfg["thinkingConfig"] = {"thinkingBudget": 0}
     try:
-        r = requests.post(GEMINI_URL.format(model=model), timeout=timeout, headers={"x-goog-api-key": _gemini_key(), "Content-Type": "application/json"},
-                          json={"contents": [{"role": "user", "parts": [{"text": "Reply with the single word OK."}]}], "generationConfig": cfg})
+        r = _post_gemini(model, "", [], probe=True, timeout=timeout)
         ms = int((time.time() - t0) * 1000)
         if r.status_code == 200:
             return {"model": model, "status": 200, "ms": ms, "error": None}
-        return {"model": model, "status": r.status_code, "ms": ms, "error": _err_text(r)}
+        return {"model": model, "status": r.status_code, "ms": ms, "error": _err_text(r), "hints": _hints(r, model)}
     except Exception as e:
         return {"model": model, "status": None, "ms": int((time.time() - t0) * 1000), "error": type(e).__name__}
 
@@ -571,21 +632,22 @@ def llm_check():
         except Exception as e:
             avail = []
             g["list_error"] = str(e) if str(e).startswith("gemini http") else type(e).__name__
-        pref = [m for m in ((os.environ.get("GEMINI_MODEL") or "").strip(),) + _PREF if m and (not avail or m in avail)]
-        lite = sorted(m for m in avail if "lite" in m and "preview" not in m and "tts" not in m)
-        cands = []
-        for m in pref[:2] + lite[:1] + pref[2:]:
-            if m not in cands:
-                cands.append(m)
-        for m in cands[:4]:
-            if time.time() - t_start > 40:
-                break
-            res = _probe_gemini(m, 15)
+        want = (os.environ.get("GEMINI_MODEL") or "").strip()
+        queue = [m for m in dict.fromkeys([want, GEMINI_MODEL] + _rank(avail)) if m and (not avail or m in avail or m in (want, GEMINI_MODEL))]
+        seen = set()
+        while queue and len(g["tried"]) < 5 and time.time() - t_start < 55:
+            m = queue.pop(0)
+            if m in seen:
+                continue
+            seen.add(m)
+            res = _probe_gemini(m, 20)
+            hints = res.pop("hints", [])
             g["tried"].append(res)
             if res["status"] == 200:
                 _MODEL_CACHE["m"] = m
                 g["ok"] = True
                 break
+            queue = [h for h in hints if h not in seen] + queue          # Google names the replacement in its 404 text: try it next
         if g["ok"]:
             passages = [{"text": "DKIM: توقيع رقمي على الرسالة يثبت أنها لم تتغير ومن دومين معين.", "title": "اختبار", "src": "selftest"}]
             t0 = time.time()
@@ -720,19 +782,19 @@ def ask(question, ctx=None, use_llm=True, user=""):
         return res
     for name, fn in providers():
         if not _budget_ok(user):
-            res["note"] = "تجاوز حد استخدام النموذج اللغوي؛ عُرضت إجابة المقاطع مباشرة."
+            res["llm_error"] = "budget"
             break
         try:
             t = fn(q, passages)
         except _Unavailable:
             continue
         except Exception as e:                         # network, quota, timeout, bad JSON ...
-            res["note"] = f"تعذّر {name} ({str(e) if str(e).startswith('gemini http') else type(e).__name__})؛ عُرضت إجابة المقاطع مباشرة."
+            res["llm_error"] = f"{name}: {str(e) if str(e).startswith('gemini') else type(e).__name__}"
             continue
         if t.strip() == "NOT_FOUND":
             continue
         ok, why = validate(t, passages, q)
         if ok:
             return {**res, "text": t.strip(), "provider": name, "grounded": True, "note": ""}
-        res["note"] = f"رُفض ناتج {name} لأنه لا يلتزم بالمقاطع ({why})؛ عُرضت إجابة المقاطع مباشرة."
+        res["llm_error"] = f"{name}: output rejected ({why})"
     return res

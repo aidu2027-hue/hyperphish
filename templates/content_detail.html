@@ -5,7 +5,8 @@
 <div class="card"><div class="hero">{{ gauge(G.score, G.level) }}
 <div class="info"><div class="row">{{ verdict(G.level) }}<span class="chip">تحليل محتوى الصفحة فقط</span></div>
 <div class="host mt-s">{{ s.host }}</div><p class="mono small muted" style="word-break:break-all">{{ s.url }}</p>
-{% if G.prob is not none %}<p class="small mt-s">احتمال التصيد من المحتوى: <b>{{ G.prob|pct }}</b> (تقدير نموذج، وليس ضمانًا)</p>{% endif %}</div>
+{% if G.prob is not none %}<p class="small mt-s">احتمال التصيد من المحتوى: <b>{{ G.prob|pct }}</b> (تقدير نموذج، وليس ضمانًا)</p>{% endif %}
+<p class="small muted">{{ G.score_note }}</p></div>
 <div class="actions"><a class="btn ghost" href="{{ url_for('pages.url_detail', scan_id=s.id) }}">{{ icon('link') }}تحليل الرابط</a></div></div>
 {{ levelbar(G.level) }}
 <h3 class="mt">{{ icon('code') }}الصفحة المفحوصة</h3>
@@ -44,7 +45,11 @@
 {% else %}<p class="small muted">{{ I.get('note') or 'لم تُرصد نية هجوم واضحة.' }}</p>{% endif %}
 {% if I.get('note') and il %}<p class="small muted">{{ I.note }}</p>{% endif %}
 <p class="small muted">النية تختلف عن الخطورة: الخطورة تقول إلى أي حد الصفحة مؤذية، والنية تقول ماذا يريد المهاجم، ولا تُعرض إلا بأدلة.</p>
-<p class="small muted">{{ (L.intent or {}).get('method') }}</p></div>
+<p class="small muted">{{ (L.intent or {}).get('method') }}</p>
+{% if I.get('ovr') %}<details class="mt-s"><summary class="small muted">نتائج نماذج النية (واحد لكل هدف)</summary>
+<table class="tbl small"><tr><th>الهدف</th><th>احتمال النموذج</th><th>العتبة</th><th>أداء النموذج (تحقق متقاطع)</th></tr>
+{% for g, r in I.ovr.items() %}<tr><td>{{ g }}</td><td>{{ (r.prob*100)|round(0)|int }}%{% if r.hit %} ✓{% endif %}</td><td>{{ (r.threshold*100)|round(0)|int }}%</td><td>F1 {{ r.cv_f1 }} · دقة {{ r.cv_precision }} · استدعاء {{ r.cv_recall }} (على {{ r.positives }} صفحة موسومة فقط)</td></tr>{% endfor %}</table>
+<p class="small muted">هذه النماذج دُرّبت على عدد صغير من صفحات التصيد الموسومة وتُميّز الهدف بين صفحات التصيد فقط؛ لا تُستخدم كدليل على أن الصفحة خبيثة. هدف «برمجيات خبيثة / احتيال آخر» لم يُعتمد نموذجه لقلة العينات (10 صفحات) ويعتمد على القواعد فقط.</p></details>{% endif %}</div>
 </div>
 
 <div class="card mt"><h3>{{ icon('alert') }}الأدلة وسبب كل مؤشر</h3>

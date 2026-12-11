@@ -49,12 +49,6 @@ if(localStorage.getItem('hp-sb')==='c')document.documentElement.classList.add('c
   <header class="top">
     <button class="icon-btn burger" type="button" onclick="document.body.classList.toggle('sb-open')"><svg><use href="#i-menu"/></svg></button>
     <div><h1>{% block heading %}{% endblock %}</h1><div class="crumb">{% block crumb %}Hyper Phishing Detection · v{{ APP_VERSION }}{% endblock %}</div></div>
-    {% if can('analyst') %}
-    <form method="post" action="{{ url_for('pages.scan') }}" onsubmit="busy(this)">
-      <input name="url" placeholder="فحص سريع: الصق رابطًا…" style="flex:1" required dir="ltr">
-      <button class="btn"><svg><use href="#i-bolt"/></svg>افحص</button>
-    </form>
-    {% endif %}
     <span class="live"><i></i>مباشر</span>
   </header>
   {% with msgs = get_flashed_messages(with_categories=true) %}{% for c, m in msgs %}<div class="flash {{ c }}">{{ m }}</div>{% endfor %}{% endwith %}

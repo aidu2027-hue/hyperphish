@@ -10,7 +10,9 @@ import re
 from .. import config
 
 MODEL = os.path.join(config.ROOT, "ml", "models", "intent", "v1", "model.json")
+OVR_DIR = os.path.join(config.ROOT, "ml", "models", "intent", "ovr_v1")
 _M = {}
+_OVR = {}
 
 BANK_WORDS = ("bank", "chase", "citibank", "hsbc", "wells fargo", "online banking", "account number", "iban", "bancolombia",
               "internet banking", "e-banking", "mobile banking", "sign on to view", "routing number", "santander", "barclays")
@@ -37,6 +39,7 @@ LABELS = {
     "malware_delivery": "نشر برمجيات خبيثة",
     "scam_other": "احتيال آخر (جوائز/استثمار/دعم فني/متجر وهمي)",
     "personal_data": "سرقة بيانات شخصية",
+    "financial_theft": "سرقة مالية (محافظ أو حسابات بنكية)",
 }
 
 
@@ -52,6 +55,64 @@ def _model():
         m["vocab"] = {t: i for i, t in enumerate(m["terms"])}
         _M.update(m)
     return _M
+
+
+def _ovr():
+    """The three one-vs-rest intent models (credential / financial / malware-scam). Only the ones that passed the quality gate
+    (metadata deploy=true) are used; the rest stay out so a weak model never labels a page."""
+    if not _OVR:
+        try:
+            with open(os.path.join(OVR_DIR, "metadata.json"), encoding="utf-8") as f:
+                meta = json.load(f)
+            for name, info in (meta.get("models") or {}).items():
+                if info.get("deploy"):
+                    with open(os.path.join(OVR_DIR, name + ".json"), encoding="utf-8") as f:
+                        m = json.load(f)
+                    m["vocab"] = {t: i for i, t in enumerate(m["terms"])}
+                    m["cv"] = info
+                    _OVR[name] = m
+        except (OSError, ValueError, KeyError):
+            pass
+        _OVR.setdefault("_loaded", True)
+    return {k: v for k, v in _OVR.items() if k != "_loaded"}
+
+
+def _doc(title, text, url, facts):
+    hints = []
+    if facts.get("password_fields"):
+        hints.append("__has_password_field__")
+    if facts.get("email_fields"):
+        hints.append("__has_email_or_phone_field__")
+    if facts.get("inputs", 0) >= 4:
+        hints.append("__many_fields__")
+    u = re.sub(r"[^a-z0-9]+", " ", url.lower())
+    return " ".join([title] * 2 + [text[:2000], u] + hints).lower()
+
+
+def ovr_predict(title, text, url, facts):
+    """{goal: {prob, threshold, hit, top_terms}} for each deployed goal model (same TF-IDF + logistic maths as ml/train_intent_ovr.py)."""
+    models = _ovr()
+    if not models:
+        return {}
+    toks = re.findall(r"(?u)\b\w\w+\b", _doc(title, text, url, facts))
+    grams = toks + [a + " " + b for a, b in zip(toks, toks[1:])]
+    out = {}
+    for name, m in models.items():
+        tf = {}
+        for g in grams:
+            j = m["vocab"].get(g)
+            if j is not None:
+                tf[j] = tf.get(j, 0) + 1
+        if not tf:
+            continue
+        vals = {j: (1 + math.log(c)) * m["idf"][j] for j, c in tf.items()}
+        norm = math.sqrt(sum(v * v for v in vals.values()))
+        z = m["intercept"] + sum(m["coef"][j] * v / norm for j, v in vals.items())
+        p = 1 / (1 + math.exp(-z))
+        top = sorted(((m["terms"][j], m["coef"][j] * v / norm) for j, v in vals.items()), key=lambda t: -t[1])[:4]
+        out[name] = {"prob": round(p, 3), "threshold": m["threshold"], "hit": p >= m["threshold"], "top_terms": [t for t, w in top if w > 0],
+                     "cv_f1": m["cv"].get("cv_f1"), "cv_precision": m["cv"].get("cv_precision"), "cv_recall": m["cv"].get("cv_recall"), "positives": m["cv"].get("positives")}
+    return out
 
 
 def model_predict(title, text, url, facts):
@@ -140,6 +201,23 @@ def analyze(url, url_layer, content):
         add("malware_delivery", "تحميل / تثبيت برنامج أو أمر يُطلب لصقه (امتداد، لعبة، تحقق بشري مزيف)")
     out = {"layer": "intent", "status": "ok", "method": "قواعد شفافة",
            "labels": [{"key": k, "name": LABELS[k], "why": v} for k, v in found.items()]}
+    if (content or {}).get("status") == "ok" and _ovr():
+        ov = ovr_predict(facts.get("title", ""), page_text, url, {"password_fields": facts.get("password_fields"), "inputs": facts.get("inputs", 0),
+                                                                  "email_fields": facts.get("email_fields", 0)})
+        if ov:
+            out["ovr"] = ov
+            out["method"] = "نماذج نية مدرَّبة (واحد لكل هدف، المعتمَد منها فقط) + قواعد داعمة"
+            for goal, r in ov.items():
+                if not r["hit"]:
+                    continue
+                key = "credential_theft" if goal == "credential_theft" else (
+                    "crypto_theft" if _has(text, CRYPTO_WORDS) else "banking_fraud" if _has(text, BANK_WORDS) else "financial_theft")
+                why = [f"النموذج المدرَّب ({goal}) احتمال {r['prob']:.0%}"] + (["كلمات مؤثرة: " + "، ".join(r["top_terms"][:3])] if r["top_terms"] else [])
+                existing = next((l for l in out["labels"] if l["key"] == key), None)
+                if existing:
+                    existing["why"] = why + existing["why"]
+                else:
+                    out["labels"].append({"key": key, "name": LABELS[key], "why": why})
     if (content or {}).get("status") == "ok" and _model():
         mp = model_predict(facts.get("title", ""), page_text, url,
                            {"password_fields": facts.get("password_fields"), "inputs": facts.get("inputs", 0),

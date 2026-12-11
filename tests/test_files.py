@@ -73,3 +73,15 @@ class IntentRules(unittest.TestCase):
 
     def test_plain_words_do_not_match_inside_other_words(self):
         self.assertNotIn("banking_fraud", self._a("Bankruptcy law firm", "our lawyers handle bankruptcy cases"))
+
+
+class IntentOvr(unittest.TestCase):
+    def test_only_gate_passing_models_load_and_credential_page_is_labelled(self):
+        from hyper.analysis import intent
+        self.assertEqual(sorted(intent._ovr()), ["credential_theft", "financial_theft"])      # malware_scam failed its gate -> not used
+        c = {"status": "ok", "page_text": "Sign in to your account. Enter your email and password to continue. Verify your Microsoft 365 login",
+             "facts": {"title": "Microsoft sign in", "password_fields": 1, "email_fields": 1, "inputs": 2}}
+        o = intent.assess(intent.analyze("http://evil-login.example/office", {"evidence": []}, c), "Dangerous")
+        self.assertIn("credential_theft", [l["key"] for l in o["labels"]])
+        self.assertTrue(o["ovr"]["credential_theft"]["hit"])
+        self.assertEqual(intent.assess(intent.analyze("http://x.example/", {"evidence": []}, c), "Safe")["labels"], [])      # Safe verdict -> no intent shown

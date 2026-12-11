@@ -93,7 +93,7 @@ class Providers(unittest.TestCase):
         with mock.patch.object(A, "_call_gemini", return_value="DMARC يمنع 95% من التصيد حسب evil.example [1]"):
             r = A.ask("ما هو DMARC؟")
         self.assertEqual(r["provider"], "extractive")
-        self.assertIn("رُفض", r["note"])
+        self.assertIn("rejected", r["llm_error"])
         self.assertTrue(r["found"])
 
     def test_provider_failure_falls_back(self):
@@ -215,7 +215,7 @@ class GeminiModelDiscovery(unittest.TestCase):
         ok = self._resp(200, {"candidates": [{"content": {"parts": [{"text": "جواب"}]}}]})
         calls = []
         def post(url, **kw):
-            calls.append(url); return self._resp(404) if "gemini-2.5-flash:" in url else ok
+            calls.append(url); return self._resp(404) if "gemini-3.5-flash:" in url else ok
         lst = self._resp(200, {"models": [{"name": "models/gemini-2.0-flash", "supportedGenerationMethods": ["generateContent"]},
                                           {"name": "models/embedding-001", "supportedGenerationMethods": ["embedContent"]}]})
         with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "K", "GEMINI_MODEL": ""}), \
@@ -223,7 +223,44 @@ class GeminiModelDiscovery(unittest.TestCase):
             t = A._call_gemini("س", [{"text": "x", "title": "t", "src": "s"}])
         self.assertEqual(t, "جواب"); self.assertIn("gemini-2.0-flash", calls[-1]); self.assertEqual(A._MODEL_CACHE["m"], "gemini-2.0-flash")
 
-    def test_pick_prefers_configured_then_flash(self):
+    def test_retired_model_message_names_the_replacement(self):
+        """The real Google text seen in production: 'no longer available to new users ... use models/gemini-3.5-flash-lite'."""
+        msg = "This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the same use case."
+        r = self._resp(404, {"error": {"message": msg}})
+        self.assertEqual(A._hints(r, "gemini-2.5-flash")[0], "gemini-3.5-flash-lite")
+        ok = self._resp(200, {"candidates": [{"content": {"parts": [{"text": "جواب"}]}}]})
+        post = lambda url, **kw: self._resp(404, {"error": {"message": msg}}) if "gemini-3.5-flash-lite" not in url else ok
+        lst = self._resp(500)                                   # even if the model list is unreachable the hint is enough
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "K", "GEMINI_MODEL": ""}), \
+             mock.patch.object(A.requests, "post", side_effect=post), mock.patch.object(A.requests, "get", return_value=lst):
+            self.assertEqual(A._call_gemini("س", [{"text": "x", "title": "t", "src": "s"}]), "جواب")
+        self.assertEqual(A._MODEL_CACHE["m"], "gemini-3.5-flash-lite")
+        self.assertTrue(A.status()["gemini_ok"] if os.environ.get("GEMINI_API_KEY") else True)
+
+    def test_rank_newest_lite_first_and_skips_preview(self):
+        av = ["gemini-2.5-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-flash-latest", "gemini-2.5-pro", "gemma-4-31b-it"]
+        self.assertEqual(A._rank(av)[:3], ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-lite"][:2] + ["gemini-2.5-flash"])
+        self.assertNotIn("gemini-3-flash-preview", A._rank(av)); self.assertNotIn("gemma-4-31b-it", A._rank(av))
+
+    def test_thinking_setting_rejected_is_retried_without_it(self):
+        ok = self._resp(200, {"candidates": [{"content": {"parts": [{"text": "جواب"}]}}]})
+        seen = []
+        def post(url, **kw):
+            seen.append("thinkingConfig" in kw["json"]["generationConfig"])
+            return self._resp(400, {"error": {"message": "Unknown name thinkingLevel: Cannot find field (thinkingConfig)"}}) if seen[-1] else ok
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "K", "GEMINI_MODEL": ""}), mock.patch.object(A.requests, "post", side_effect=post):
+            self.assertEqual(A._call_gemini("س", [{"text": "x", "title": "t", "src": "s"}]), "جواب")
+        self.assertEqual(seen, [True, False])
+
+    def test_timeout_sets_cooldown_and_status_is_not_claimed_live(self):
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "K", "GEMINI_MODEL": "", "HYPER_LLM": "gemini"}), \
+             mock.patch.object(A.requests, "post", side_effect=A.requests.exceptions.ReadTimeout()):
+            with self.assertRaises(RuntimeError):
+                A._call_gemini("س", [{"text": "x", "title": "t", "src": "s"}])
+            st = A.status()
+        self.assertTrue(st["gemini"]); self.assertFalse(st["gemini_ok"]); self.assertEqual(st["providers"], [])
+
+    def test_pick_prefers_configured_then_newest_flash(self):
         self.assertEqual(A._pick_model(["gemini-2.0-flash", "gemini-2.5-flash"]), "gemini-2.5-flash")
         self.assertEqual(A._pick_model(["gemini-3-flash", "gemini-3-pro"]), "gemini-3-flash")
 
