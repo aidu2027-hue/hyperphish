@@ -102,11 +102,22 @@ class Providers(unittest.TestCase):
         self.assertEqual(r["provider"], "extractive")
         self.assertTrue(r["found"])
 
-    def test_llm_never_called_when_nothing_retrieved(self):
-        with mock.patch.object(A, "_call_gemini") as m:
+    def test_nothing_retrieved_without_working_llm_says_not_found(self):
+        with mock.patch.object(A, "_call_gemini", side_effect=RuntimeError("gemini ReadTimeout")):
             r = A.ask("ما سعر الدولار اليوم؟")
-        m.assert_not_called()
-        self.assertFalse(r["found"])
+        self.assertFalse(r["found"]); self.assertIn("gemini", r["llm_error"])
+
+    def test_nothing_retrieved_working_llm_answers_labelled_ungrounded(self):
+        seen = {}
+        def fake(q, passages):
+            seen["p"] = passages; return "هو هجوم يخدع المستخدم لسرقة بياناته."
+        with mock.patch.object(A, "_call_gemini", side_effect=fake), mock.patch.dict(os.environ, {"GEMINI_API_KEY": "K", "HYPER_LLM": "gemini"}):
+            r = A.ask("ما هو الـ quishing بالتفصيل الممل؟")
+        self.assertEqual(seen["p"], []); self.assertTrue(r["found"]); self.assertFalse(r["grounded"]); self.assertEqual(r["provider"], "gemini")
+        self.assertEqual(r["sources"], [])
+
+    def test_general_prompt_used_when_no_passages(self):
+        self.assertIs(A._sys([]), A.GENERAL); self.assertIs(A._sys([{"text": "x"}]), A.SYSTEM)
 
     def test_http_request_shape_key_in_header_and_emails_masked(self):
         resp = mock.Mock(status_code=200)
