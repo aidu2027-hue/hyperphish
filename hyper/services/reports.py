@@ -100,15 +100,20 @@ def _reasoning(f):
     fu = f.get("fusion") or {}
     if fu:
         ps = fu.get("prediction_set") or []
-        conf = {"phishing": "النماذج متأكدة بثقة 95% أنه تصيد", "legit": "النماذج متأكدة بثقة 95% أنه سليم"}
-        out.append(f"  • احتمال التصيد بعد الدمج {fu.get('prob_phishing', 0):.0%}. " +
-                   (conf[ps[0]] if len(ps) == 1 else "مجموعة التنبؤ تحتوي على الاحتمالين معًا، أي أن الأدلة لا تكفي "
-                    "للحسم بثقة 95% — لذلك القرار «غير محسوم» بدل التخمين."))
+        if fu.get("alpha") is None:        # page stacker: fixed operating thresholds, NOT a conformal guarantee
+            conf = {"phishing": "تجاوز عتبة التصيد (في التقييم: نحو 2% فقط من الصفحات السليمة تتجاوزها)",
+                    "legit": "تحت عتبة السلامة (في التقييم: نحو 5% من صفحات التصيد تقع تحتها)"}
+            unk = "وقع بين العتبتين، أي أن الأدلة لا تكفي للحسم — لذلك القرار «غير محسوم» بدل التخمين."
+        else:
+            conf = {"phishing": "النماذج متأكدة بثقة 95% أنه تصيد", "legit": "النماذج متأكدة بثقة 95% أنه سليم"}
+            unk = "مجموعة التنبؤ تحتوي على الاحتمالين معًا، أي أن الأدلة لا تكفي للحسم بثقة 95% — لذلك القرار «غير محسوم» بدل التخمين."
+        out.append(f"  • احتمال التصيد بعد الدمج {fu.get('prob_phishing', 0):.0%}. " + (conf[ps[0]] if len(ps) == 1 else unk))
         c = fu.get("contributions") or {}
         if c:
             out.append("  • مساهمة كل طبقة في الدمج (log-odds): الرابط {:+.2f}، المحتوى {:+.2f}، التفاعل {:+.2f}{}.".format(
                 c.get("url", 0), c.get("content", 0), c.get("interaction", 0),
-                f"، البصري {c['visual']:+.2f}" if c.get("visual") else ""))
+                (f"، خصائص الصفحة {c['page_features']:+.2f}" if c.get("page_features") else "") +
+                (f"، البصري {c['visual']:+.2f}" if c.get("visual") else "")))
     if f.get("url_factors"):
         out.append("  • أقوى أسباب نموذج الرابط: " + "، ".join(f"{a} ({b:+.2f})" for a, b in f["url_factors"]) + ".")
     if f.get("content_shap"):
