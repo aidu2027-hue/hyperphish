@@ -1,0 +1,63 @@
+{
+ "model_version": "intent-candidate",
+ "n": 86,
+ "domains": 72,
+ "classes": {
+  "banking_fraud": 3,
+  "credential_theft": 50,
+  "crypto_theft": 23,
+  "malware_delivery": 4,
+  "scam_other": 6
+ },
+ "cv": "StratifiedGroupKFold k=3 grouped by registered domain, 5 repeats",
+ "cv_macro_f1": 0.5421,
+ "rules_macro_f1": 0.3455,
+ "cv_report": {
+  "banking_fraud": {
+   "precision": 0.0,
+   "recall": 0.0,
+   "f1": 0.0,
+   "support": 3,
+   "rules_f1": 0.0
+  },
+  "credential_theft": {
+   "precision": 0.743,
+   "recall": 0.968,
+   "f1": 0.84,
+   "support": 50,
+   "rules_f1": 0.8
+  },
+  "crypto_theft": {
+   "precision": 0.883,
+   "recall": 0.574,
+   "f1": 0.694,
+   "support": 23,
+   "rules_f1": 0.722
+  },
+  "malware_delivery": {
+   "precision": 0.4,
+   "recall": 0.2,
+   "f1": 0.267,
+   "support": 4,
+   "rules_f1": 0.0
+  },
+  "scam_other": {
+   "precision": 1.0,
+   "recall": 0.833,
+   "f1": 0.909,
+   "support": 6,
+   "rules_f1": 0.205
+  }
+ },
+ "gate": {
+  "min_per_class": 10,
+  "small_classes": [
+   "banking_fraud",
+   "malware_delivery",
+   "scam_other"
+  ],
+  "beats_rules": true,
+  "pass": false
+ },
+ "labelling": "one primary intent per page, assigned by a human annotator from the page title, visible text, URL and form fields; pages with no visible lure were left out"
+}

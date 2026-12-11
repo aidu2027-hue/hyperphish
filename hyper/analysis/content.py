@@ -69,8 +69,9 @@ def is_internal_host(host):
     return False
 
 
-def fetch(url):
-    """Follow redirects by hand, checking every hop. -> (final_url, status, html, chain)."""
+def fetch(url, html_only=False):
+    """Follow redirects by hand, checking every hop. -> (final_url, status, html, chain).
+    html_only: do not read the body unless the server says it is HTML (used when collecting from malware feeds)."""
     chain, current = [], url
     session = requests.Session()
     for _ in range(MAX_HOPS):
@@ -86,6 +87,11 @@ def fetch(url):
                 break
             current = urljoin(current, nxt)
             continue
+        ctype = (r.headers.get("Content-Type") or "").lower()
+        if html_only and "html" not in ctype:
+            r.close()
+            chain[-1]["skipped"] = ctype[:60] or "no content-type"
+            return current, r.status_code, "", chain
         body = r.raw.read(MAX_BYTES, decode_content=True)
         r.close()
         enc = r.encoding or "utf-8"
