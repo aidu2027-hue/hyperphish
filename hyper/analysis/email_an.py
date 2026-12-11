@@ -407,6 +407,18 @@ def analyze(raw, finder, scan_links=None, max_links=5):
     if len(lang) >= 2:
         add("phishing_language", "medium" if len(lang) == 2 else "high",
             "أساليب لغوية شائعة في التصيد: " + "، ".join(lang.values()) + ".", 10 * len(lang))
+    # team-trained text model (ml/train_email.py, email-v1): one explainable signal, never a verdict on its own
+    tm = None
+    try:
+        from . import email_model
+        tm = email_model.score(h["Subject"] + "\n" + plain)
+    except Exception:
+        tm = None
+    if tm and tm["p"] >= 0.9:
+        hi = tm["p"] >= 0.97
+        add("text_model", "high" if hi else "medium",
+            f"نموذج النص المدرَّب يرى أسلوب الرسالة قريبًا من رسائل التصيد/السبام (احتمال {tm['p']:.0%}). "
+            f"أكثر الكلمات تأثيرًا: {', '.join(tm['terms'][:5])}.", 20 if hi else 12)
     links, mism = _links(text, html)
     for mm in mism[:3]:
         add("link_text_mismatch", "high", f"نص الرابط يعرض «{mm['shown']}» لكنه يذهب فعليًا إلى {mm['real']}.", 25)
@@ -451,9 +463,9 @@ def analyze(raw, finder, scan_links=None, max_links=5):
         "from_domain": from_dom, "reply_to_domain": reply_dom, "return_path_domain": rp_dom,
         "message_id_domain": msgid_dom, "date": dt.isoformat() if dt else None, "sending_ip": ip,
         "received_hops": len(received), "auth": auth, "reputation": rep, "language": lang,
-        "links": links, "link_results": link_results, "link_mismatch": mism, "attachments": att_out,
+        "text_model": ({"p": round(tm["p"], 4), "terms": tm["terms"]} if tm else None), "links": links, "link_results": link_results, "link_mismatch": mism, "attachments": att_out,
         "body_preview": re.sub(r"\s+", " ", plain)[:1200],
         "evidence": [{k: v for k, v in e.items() if k != "points"} for e in ev],
         "score": score, "verdict": verdict,
-        "method": "تحليل ترويسات + SPF/DKIM/DMARC + قواعد لغوية + محرك الروابط + تحليل المرفقات الساكن",
+        "method": "تحليل ترويسات + SPF/DKIM/DMARC + قواعد لغوية + نموذج نص مدرَّب + محرك الروابط + تحليل المرفقات الساكن",
     }

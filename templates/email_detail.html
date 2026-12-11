@@ -28,7 +28,8 @@
   <dt>IP المرسل</dt><dd class="mono">{{ r.sending_ip or '—' }}</dd><dt>عدد القفزات</dt><dd>{{ r.received_hops }}</dd>
   <dt>عمر الدومين</dt><dd>{{ r.reputation.age_days if r.reputation.age_days is not none else ('بريد مجاني' if r.reputation.free_mail else '—') }}{% if r.reputation.age_days is not none %} يوم{% endif %}</dd>
   <dt>المسجِّل</dt><dd>{{ r.reputation.registrar or '—' }}</dd><dt>X-Mailer</dt><dd class="small">{{ r.headers['X-Mailer'] or '—' }}</dd>
-  <dt>أساليب لغوية</dt><dd>{% for k, v in r.language.items() %}<span class="chip">{{ v }}</span>{% else %}لا يوجد{% endfor %}</dd></dl></div>
+  <dt>أساليب لغوية</dt><dd>{% for k, v in r.language.items() %}<span class="chip">{{ v }}</span>{% else %}لا يوجد{% endfor %}</dd>
+  <dt>نموذج النص (email-v1)</dt><dd>{% if r.text_model %}{{ (r.text_model.p*100)|round(1) }}% أسلوب تصيد/سبام{% if r.text_model.terms %} · <span class="small">{{ r.text_model.terms[:5]|join(', ') }}</span>{% endif %}{% else %}<span class="small">نص قصير جدًا أو غير متاح</span>{% endif %}</dd></dl></div>
 </div>
 <div class="grid g2 mt">
   <div class="card"><h3>{{ icon('link') }}الروابط ({{ r.links|length }})</h3>

@@ -1,0 +1,99 @@
+{
+ "name": "email-v1",
+ "data": "ealvaradob/phishing-dataset texts.json (Apache-2.0)",
+ "label_meaning": "1 = phishing or spam, 0 = legitimate",
+ "model": "TF-IDF (1-2 grams) + logistic regression",
+ "evaluation": {
+  "rows_raw": 20137,
+  "rows_after_dedup": 19474,
+  "train": 15579,
+  "test": 3895,
+  "test_positive": 1450,
+  "roc_auc": 0.9957,
+  "thresholds": {
+   "0.5": {
+    "precision": 0.9647,
+    "recall": 0.9614,
+    "f1": 0.963,
+    "fpr": 0.0209
+   },
+   "0.8": {
+    "precision": 0.9922,
+    "recall": 0.8731,
+    "f1": 0.9288,
+    "fpr": 0.0041
+   },
+   "0.9": {
+    "precision": 0.9973,
+    "recall": 0.7655,
+    "f1": 0.8662,
+    "fpr": 0.0012
+   },
+   "0.95": {
+    "precision": 0.9979,
+    "recall": 0.6455,
+    "f1": 0.7839,
+    "fpr": 0.0008
+   }
+  },
+  "by_kind_auc": {
+   "email": 0.9977,
+   "sms": 0.9825
+  },
+  "top_phish_terms": [
+   "your",
+   "!",
+   "0",
+   "call 0",
+   "free",
+   "here",
+   "our",
+   "remove",
+   "reply",
+   "%",
+   "click here",
+   "com",
+   "click",
+   "software",
+   "site",
+   "hello",
+   "viagra",
+   "£",
+   "0 %",
+   "online",
+   "best",
+   "to 0",
+   "info",
+   "for you",
+   "mobile"
+  ],
+  "top_legit_terms": [
+   "i",
+   "0 0",
+   "thanks",
+   "urltoken not",
+   "attached",
+   "that",
+   "t 0",
+   "0 am",
+   "urltoken 0",
+   "ok",
+   "the",
+   "research",
+   "meeting",
+   "but",
+   "john",
+   "users",
+   "fax 0",
+   "u",
+   "at 0",
+   "english",
+   "0 t",
+   "gas",
+   "on",
+   "pm",
+   "at the"
+  ]
+ },
+ "limitation": "test split is from the same public compilation (no independent e-mail corpus was reachable); old corpora (Enron/SpamAssassin era), English only; one signal among headers, SPF/DKIM/DMARC, links and attachments."
+}
