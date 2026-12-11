@@ -77,8 +77,12 @@ def scan(raw_url, source="manual", with_vt=True, with_infra=True):
     trusted = any(e.get("type") == "domain_reputation" for e in layers["url"].get("evidence", []))
     layers["lookalike"] = lookalike.analyze(reg, trusted=trusted)
     cm = (layers["content"].get("model") or {})
-    layers["fusion"] = content_model.fuse(layers["url"].get("prob_phishing") if layers["url"].get("status") == "ok"
-                                          else None, cm.get("prob_phishing"), vis_flag) if "prob_phishing" in cm else None
+    p_url = layers["url"].get("prob_phishing") if layers["url"].get("status") == "ok" else None
+    layers["fusion"] = None
+    pf = layers["content"].pop("page_feats_v2", None)       # bulky; only needed here
+    if "prob_phishing" in cm:
+        layers["fusion"] = (content_model.stack(p_url, cm.get("prob_phishing"), pf, vis_flag) if pf else None) \
+            or content_model.fuse(p_url, cm.get("prob_phishing"), vis_flag)
     verdict, score, summary = risk.combine(layers["url"], layers["content"], layers["infra"], layers["vt"],
                                            layers["intel"], layers["lookalike"], layers["fusion"], layers["visual"])
     evidence = []

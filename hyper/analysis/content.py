@@ -212,6 +212,10 @@ def analyze(url, find_domain):
             out["model"] = content_model.predict(feats)
             if info:
                 f["page_info"] = info
+            if content_model.stack_available():
+                from . import page_features
+                v2 = page_features.extract(soup, html, final_url, lambda h: _reg(h, find_domain))
+                out["page_feats_v2"] = {k: v2[k] for k in page_features.FEATURES if k in v2}
     except Exception as e:  # the rule evidence still works without the model
         out["model"] = {"error": type(e).__name__}
 

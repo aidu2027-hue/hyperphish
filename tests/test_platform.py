@@ -106,6 +106,10 @@ class PlatformTests(unittest.TestCase):
         self.assertIn("payment_theft", names)
         page = self.c.get(f"/scan/{sid}").get_data(as_text=True)
         self.assertIn("Telegram", page)
+        fu = s["layers"].get("fusion")
+        self.assertTrue(fu and fu.get("method") == "page-stacker-v1" and fu["decision"] in ("phishing", "legit", "unknown"))
+        self.assertNotIn("page_feats_v2", s["layers"]["content"])
+        self.assertIn("مجمِّع الصفحة", page)
 
     def test_03_safe_trusted_scan(self):
         r = self.c.post("/api/v1/scan", json={"url": "https://accounts.google.com/signin"}, headers=self.key)

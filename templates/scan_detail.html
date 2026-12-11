@@ -64,12 +64,12 @@
     <p class="small muted">التحليل البصري: {{ (L.visual or {}).note }}</p></div>
 </div>
 
-{% if L.fusion %}<div class="card mt"><h3>{{ icon('layers') }}الدمج المتعلَّم + Conformal Prediction {{ status('model') }}</h3>
+{% if L.fusion %}<div class="card mt"><h3>{{ icon('layers') }}{{ 'مجمِّع الصفحة المتعلَّم (رابط + محتوى + خصائص الصفحة)' if L.fusion.method else 'الدمج المتعلَّم + Conformal Prediction' }} {{ status('model') }}</h3>
 <div class="grid g4">
  <dl class="kv"><dt>الاحتمال المدمج</dt><dd><b>{{ L.fusion.prob_phishing|pct }}</b></dd><dt>القرار</dt><dd>{{ L.fusion.decision|ar }}</dd></dl>
- <dl class="kv"><dt>مجموعة التنبؤ</dt><dd>{% for x in L.fusion.prediction_set %}<span class="chip">{{ x|ar }}</span>{% else %}<span class="chip">∅</span>{% endfor %}</dd><dt>مستوى الثقة</dt><dd>{{ ((1 - L.fusion.alpha)*100)|round|int }}%</dd></dl>
+ <dl class="kv"><dt>مجموعة التنبؤ</dt><dd>{% for x in L.fusion.prediction_set %}<span class="chip">{{ x|ar }}</span>{% else %}<span class="chip">∅</span>{% endfor %}</dd><dt>مستوى الثقة</dt><dd>{% if L.fusion.alpha is none %}نقطة تشغيل (إنذار كاذب ≤ 2% في التقييم){% else %}{{ ((1 - L.fusion.alpha)*100)|round|int }}%{% endif %}</dd></dl>
  <dl class="kv"><dt>مساهمة الرابط</dt><dd class="mono">{{ '%+.2f'|format(L.fusion.contributions.url) }}</dd><dt>مساهمة المحتوى</dt><dd class="mono">{{ '%+.2f'|format(L.fusion.contributions.content) }}</dd></dl>
- <p class="small muted">مجموعة التنبؤ تحتوي فئة واحدة → قرار بثقة 95%. تحتوي الفئتين أو لا شيء → «غير محسوم» بدل التخمين.</p>
+ <p class="small muted">{% if L.fusion.alpha is none %}القرار من عتبتين ثابتتين على احتمال المجمِّع: فوق الأعلى «تصيد»، تحت الأدنى «سليم»، وما بينهما «غير محسوم». العتبتان مأخوذتان من تقييم على صفحات مستقلة.{% else %}مجموعة التنبؤ تحتوي فئة واحدة → قرار بثقة 95%. تحتوي الفئتين أو لا شيء → «غير محسوم» بدل التخمين.{% endif %}</p>
 </div></div>{% endif %}
 
 <div class="card mt"><h3>{{ icon('server') }}البنية التحتية {{ status('built') }}<a class="end" href="{{ url_for('pages.infra_page', q=s.reg_domain, ct=1) }}">تحقيق كامل + Certificate Transparency ←</a></h3>

@@ -225,3 +225,53 @@ def lab_metadata_v2():
             return json.load(f)
     except (OSError, ValueError):
         return None
+
+
+# ------------------------------------------------------------------ page stacker (url score + content score + page features)
+STACK_DIR = os.path.join(config.ROOT, "ml", "models", "content", "stacker_v1")
+_S = {}
+
+
+def _stack():
+    if "m" not in _S:
+        try:
+            with open(os.path.join(STACK_DIR, "stacker.json"), encoding="utf-8") as f:
+                _S["m"] = json.load(f)
+        except Exception:
+            _S["m"] = None
+    return _S["m"]
+
+
+def stack_available():
+    return bool(_stack())
+
+
+def stack_features(feats_v2):
+    """Dict of the 51 page features (page_features.FEATURES) -> list in training order, or None if incomplete."""
+    try:
+        return [float(feats_v2[k]) for k in _stack()["names"][3:]]
+    except Exception:
+        return None
+
+
+def stack(p_url, p_content, feats_v2, visual_mismatch=0):
+    """Page-level decision from URL score + content-v1 score + page features. Same output shape as fuse().
+    Thresholds come from out-of-fold scores on independent pages (see ml/models/content/stacker_v1/metadata.json) — they are
+    operating points, not conformal guarantees, so 'alpha' is None."""
+    m = _stack()
+    v2 = stack_features(feats_v2) if m else None
+    if not m or p_url is None or p_content is None or v2 is None:
+        return None
+    a, b = _logit(p_url), _logit(p_content)
+    x = (np.array([a, b, a * b] + v2) - np.array(m["mean"])) / np.array(m["scale"])
+    w = np.array(m["coef"])
+    z = float(x @ w + m["intercept"])
+    p = 1 / (1 + np.exp(-z))
+    in_ph, in_lg = p >= m["phishing_if_p_at_least"], p < m["legit_if_p_below"]
+    decision = "phishing" if in_ph else "legit" if in_lg else "unknown"
+    page_part = float(x[3:] @ w[3:])
+    return {"prob_phishing": round(float(p), 4), "decision": decision,
+            "prediction_set": ["phishing"] if in_ph else ["legit"] if in_lg else ["phishing", "legit"],
+            "alpha": None, "method": "page-stacker-v1",
+            "contributions": {"url": round(float(x[0] * w[0]), 3), "content": round(float(x[1] * w[1] + x[2] * w[2]), 3),
+                              "interaction": 0.0, "page_features": round(page_part, 3), "visual": 0.0}}
