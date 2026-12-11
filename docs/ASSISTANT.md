@@ -31,3 +31,9 @@
 ## القياس
 `python ml/eval/score_assistant.py [old|new] [assistant_eval.json|assistant_heldout.json]`
 مجموعة التطوير 40 سؤالًا + 10 خارج النطاق؛ مجموعة محجوزة 15 + 6 كُتبت قبل الضبط. الأسئلة كتبها مطوّر النظام نفسه فالأرقام مؤشر داخلي لا قياس مستقل.
+
+## Short answers (Dec 2026)
+The answer is now a short lead (best 1–2 sentences of the top passage, max ~230 characters, with its source number); "why/summary" on a scanned item gives the verdict plus two evidence lines; "الفرق بين X وY" gives one line per named term; "ما هو X" puts the passage that defines X first. The full passages stay one click away ("النص الكامل للمقاطع") and in the source chips. Measured on our own eval sets (written by us; internal indicator only): median answer length 243 → 121 characters (dev) and 516 → 117 (held-out); refusal of out-of-scope questions unchanged at 100%; first-source hit among answered questions 92% (dev) / 85% (held-out).
+
+## Gemini: what is needed
+Set `GEMINI_API_KEY` (and optionally `GEMINI_MODEL`, default `gemini-2.5-flash`) in the hosting environment variables — never in code or GitHub. Then, logged in as admin, open the assistant page and press "اختبار اتصال Gemini": it makes one tiny call from the server, reports HTTP status/latency and whether the answer passed the grounding validator, and never shows the key. Without a key, or if Gemini fails, the extractive answer is used (automatic fallback). This connection could NOT be tested from the development sandbox (no network path to Google, no key): only mocked tests exist.

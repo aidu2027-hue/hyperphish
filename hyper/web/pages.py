@@ -383,6 +383,15 @@ def incident_detail(iid):
                            statuses=db.INCIDENT_STATUSES, severities=db.SEVERITIES)
 
 
+@bp.route("/analyst/llm-check", methods=["POST"])
+def analyst_llm_check():
+    """Admin: test the Gemini connection from the deployed server (the key never leaves the server and is never shown)."""
+    if (g.get("user") or {}).get("role") != "admin":
+        abort(403)
+    from ..services import assistant as _a
+    return jsonify(_a.llm_check())
+
+
 # ------------------------------------------------------------------ analyst
 @bp.route("/analyst")
 def analyst():

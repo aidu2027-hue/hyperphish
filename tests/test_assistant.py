@@ -141,3 +141,40 @@ class Providers(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ShortAnswers(unittest.TestCase):
+    def test_lead_is_short_and_full_text_kept(self):
+        from hyper.services import assistant as A
+        r = A.ask("ما الفرق بين SPF وDKIM؟", use_llm=False)
+        self.assertTrue(r["found"]); self.assertLess(len(r["text"]), 400)
+        self.assertIn("SPF", r["text"]); self.assertIn("DKIM", r["text"])
+        self.assertTrue(r["more"] and all(m["text"] for m in r["more"]))
+
+    def test_definition_leads_with_defining_passage(self):
+        from hyper.services import assistant as A
+        self.assertTrue(A.ask("ما هو DMARC؟", use_llm=False)["text"].startswith("DMARC:"))
+
+
+class LlmCheck(unittest.TestCase):
+    def test_without_key_reports_missing_and_never_leaks(self):
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "", "HYPER_LLM": "auto"}):
+            r = A.llm_check()
+        self.assertFalse(r["ok"]); self.assertFalse(r["key_present"]); self.assertIn("GEMINI_API_KEY", r["error"])
+
+    def test_with_mocked_gemini(self):
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "SECRET-TEST-KEY"}), \
+             mock.patch.object(A, "_call_gemini", return_value="DKIM توقيع رقمي يثبت أن الرسالة لم تتغير. [1]"):
+            r = A.llm_check()
+        self.assertTrue(r["ok"] and r["validated"]); self.assertNotIn("SECRET-TEST-KEY", json.dumps(r))
+
+    def test_failure_is_reported_without_key(self):
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "SECRET-TEST-KEY"}), \
+             mock.patch.object(A, "_call_gemini", side_effect=RuntimeError("gemini http 403")):
+            r = A.llm_check()
+        self.assertFalse(r["ok"]); self.assertIn("403", r["error"]); self.assertNotIn("SECRET-TEST-KEY", json.dumps(r))
+
+    def test_route_is_admin_only(self):
+        from hyper import create_app
+        c = create_app({"TESTING": True}).test_client() if True else None
+        self.assertIn(c.post("/analyst/llm-check").status_code, (302, 401, 403))

@@ -407,7 +407,73 @@ def status():
     return {"gemini": gem, "ollama": oll, "model": GEMINI_MODEL, "providers": [n for n, ok in (("gemini", gem), ("ollama", oll)) if ok]}
 
 
+def llm_check():
+    """Admin self-test of the Gemini connection. Never returns or logs the key; reports only what is needed to fix it."""
+    import time
+    mode = os.environ.get("HYPER_LLM", "auto").lower()
+    out = {"model": GEMINI_MODEL, "mode": mode, "key_present": bool(_gemini_key()), "ok": False, "latency_ms": None, "error": None, "validated": None}
+    if mode not in ("auto", "gemini"):
+        out["error"] = f"HYPER_LLM={mode} يمنع Gemini"
+        return out
+    if not out["key_present"]:
+        out["error"] = "GEMINI_API_KEY غير مضبوط في إعدادات البيئة"
+        return out
+    passages = [{"text": "DKIM: توقيع رقمي على الرسالة يثبت أنها لم تتغير ومن دومين معين.", "title": "اختبار", "src": "selftest"}]
+    t0 = time.time()
+    try:
+        text = _call_gemini("ما هو DKIM؟", passages)
+        out["latency_ms"] = int((time.time() - t0) * 1000)
+        out["ok"] = True
+        out["validated"] = validate(text, passages, "ما هو DKIM؟")[0]      # does a real answer pass the grounding validator?
+    except Exception as e:
+        out["latency_ms"] = int((time.time() - t0) * 1000)
+        msg = str(e)
+        out["error"] = msg if msg.startswith("gemini http") or msg == "empty" else type(e).__name__
+        if "http 400" in msg or "http 403" in msg:
+            out["error"] += " (المفتاح مرفوض أو غير مفعّل لهذه الخدمة)"
+        elif "http 429" in msg:
+            out["error"] += " (تجاوز الحصة)"
+    return out
+
+
 # ------------------------------------------------------------------ main entry
+_WHY = re.compile(r"لماذا|ليه|ليش|سبب|why|لخص|ملخص|summar|explain|اشرح|حكم|verdict|دليل|ادله|أدلة|evidence|reason")
+_CMP = re.compile(r"الفرق|فرق|مقارنة|قارن|difference|versus|\bvs\b")
+_DEF = re.compile(r"ما هو|ما هي|ما هى|يعني ايه|يعني إيه|ما معنى|معنى|تعريف|what is|what are|define")
+_SENT = re.compile(r"(?<=[.!؟?؛])\s+|\n+")
+LEAD_MAX = 230          # characters of the direct answer
+
+
+def ctx_why(q):
+    return bool(_WHY.search((q or "").lower()))
+
+
+def _best_sentences(q, text, max_chars):
+    """The sentence(s) of one passage that share the most words with the question, in original order, within max_chars."""
+    sents = [x.strip() for x in _SENT.split(text) if x.strip()]
+    if len(text) <= max_chars or len(sents) <= 1:
+        return text if len(text) <= max_chars else text[:max_chars].rsplit(" ", 1)[0] + "…"
+    qt = set(toks(q))
+    scored = sorted(range(len(sents)), key=lambda i: (-len(qt & set(toks(sents[i]))), i))
+    chosen, used = [], 0
+    for i in scored:
+        if used + len(sents[i]) + 1 > max_chars and chosen:
+            continue
+        chosen.append(i); used += len(sents[i]) + 1
+        if used >= max_chars * 0.6:
+            break
+    out = " ".join(sents[i] for i in sorted(chosen))
+    return out if len(out) <= max_chars + 40 else out[:max_chars].rsplit(" ", 1)[0] + "…"
+
+
+def _lead(q, passages, bullets=1):
+    """Short direct answer: the best sentences of the top passage with its number; for 'why/summary' on a scanned item the
+    verdict line plus up to two evidence lines, each short. Full passages stay available in res['more']."""
+    if bullets <= 1:
+        return f"{_best_sentences(q, passages[0]['text'], LEAD_MAX)} [1]"
+    return "\n".join(f"• {_best_sentences(q, p['text'], 150)} [{i}]" for i, p in enumerate(passages[:bullets], 1))
+
+
 NOT_FOUND = ("لا أملك معلومة موثوقة عن هذا السؤال في قاعدة المعرفة أو في أدلة الفحص المخزنة. جرّب صياغة مثل: "
              "«ما معنى أدلة غير كافية؟» أو «كيف يعمل DMARC؟» أو «لماذا هذا الحكم؟» بعد اختيار فحص.")
 
@@ -437,8 +503,35 @@ def ask(question, ctx=None, use_llm=True, user=""):
         return {"found": False, "text": NOT_FOUND, "sources": [], "provider": "extractive", "grounded": True, "note": ""}
     passages = [{**h[1], "text": _clean(h[1]["text"])} for h in hits]
     sources = [{"n": i, "title": p["title"], "src": p["src"], "score": round(h[0], 2)} for i, (h, p) in enumerate(zip(hits, passages), 1)]
-    extractive = "\n\n".join(f"• {p['text']} [{i}]" for i, p in enumerate(passages, 1))
-    res = {"found": True, "text": extractive, "sources": sources, "provider": "extractive", "grounded": True, "note": ""}
+    bullets = 3 if ctx and len(passages) > 1 and ctx_why(q) else 1
+    if bullets == 1 and len(passages) > 1 and _CMP.search(q.lower()):
+        # comparison ("الفرق بين SPF وDKIM"): lead with the passages that define each named term, one bullet per term
+        named = {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z0-9\-]{1,}", q)}
+        pick = {}
+        for i, p in enumerate(passages):
+            m = re.match(r"\s*([A-Za-z][A-Za-z0-9\- ]{1,20}?)\s*[:：]", p["text"])
+            if m and m.group(1).lower() in named and m.group(1).lower() not in pick:
+                pick[m.group(1).lower()] = i
+        if len(pick) >= 2:
+            order = sorted(pick.values())[:3]
+            passages = [passages[i] for i in order] + [p for i, p in enumerate(passages) if i not in order]
+            sources = [{**sources[i], "n": 0} for i in order] + [x for i, x in enumerate(sources) if i not in order]
+            for n, x in enumerate(sources, 1):
+                x["n"] = n
+            bullets = len(order)
+    elif bullets == 1 and len(passages) > 1 and _DEF.search(q.lower()):
+        # definition ("ما هو DMARC؟"): the passage that DEFINES the named term comes first
+        named = {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z0-9\-]{1,}", q)}
+        for i, p in enumerate(passages):
+            m = re.match(r"\s*([A-Za-z][A-Za-z0-9\- ]{1,20}?)\s*[:：]", p["text"])
+            if m and m.group(1).lower() in named:
+                passages.insert(0, passages.pop(i)); sources.insert(0, sources.pop(i))
+                for n, x in enumerate(sources, 1):
+                    x["n"] = n
+                break
+    lead = _lead(q, passages, bullets=bullets)
+    more = [{"n": i, "title": p["title"], "text": p["text"]} for i, p in enumerate(passages, 1)]
+    res = {"found": True, "text": lead, "more": more, "sources": sources, "provider": "extractive", "grounded": True, "note": ""}
     if not use_llm:
         return res
     for name, fn in providers():
