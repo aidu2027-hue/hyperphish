@@ -1,33 +1,38 @@
 {% extends "base.html" %}{% from "_m.html" import verdict, status, icon, empty %}
 {% block title %}المساعد الأمني الذكي{% endblock %}{% block heading %}المساعد الأمني الذكي (AI Security Analyst){% endblock %}
 {% block body %}
+{% set qs = ('scan=' ~ item.id if item and item.kind == 'scan' else ('email=' ~ item.id if item and item.kind == 'email' else ('file=' ~ item.id if item else ''))) %}
 <div class="grid g3">
 <div class="card span2">
-{% if report %}
-  <h3>{{ icon('spark') }}تقرير التحقيق — فحص #{{ s.id }} {{ verdict(s.verdict) }} <a class="end small" href="{{ url_for('pages.scan_detail', scan_id=s.id) }}">فتح الفحص ←</a></h3>
-  <pre class="report">{{ report.text }}</pre>
-  <p class="small muted mt-s">المحرك: {{ report.engine }}. التقرير يعتمد فقط على الأدلة المخزنة لهذا الفحص.</p>
-  <hr><h3>{{ icon('search') }}اسأل عن هذه الحادثة</h3>
-  <form class="row" method="get"><input type="hidden" name="scan" value="{{ s.id }}">
-  <input name="q" value="{{ qa.q if qa else '' }}" placeholder="مثال: ليه الموقع ده خطير؟ / عمر الدومين؟ / أعمل إيه؟" style="flex:1"><button class="btn">اسأل</button></form>
-  <div class="row mt-s small">{% for x in ['لماذا هذا الحكم؟','ما هدف الهجوم؟','ما معلومات الدومين والاستضافة؟','ما الإجراءات المقترحة؟','ما نتيجة VirusTotal؟'] %}<a class="chip" href="?scan={{ s.id }}&q={{ x|urlencode }}">{{ x }}</a>{% endfor %}</div>
-  {% if qa %}<pre class="report mt">{{ qa.text }}</pre><p class="small muted mt-s">المحرك: {{ qa.engine }}</p>{% endif %}
+{% if item %}
+  <h3>{{ icon('spark') }}{{ item.label }} {{ verdict(item.verdict) }} <a class="end small" href="{{ item.link }}">فتح التفاصيل ←</a></h3>
+  <p class="small muted trunc mono" style="max-width:100%">{{ item.title }}</p>
+{% else %}
+  <h3>{{ icon('spark') }}اسأل المساعد {{ status('proto') }}</h3>
+  <p class="small muted">اسأل أي سؤال عن التصيد والأحكام والأدلة، أو اختر فحصًا / بريدًا / ملفًا من القائمة ليجيب عن حالته بالتحديد. الإجابة مبنية على مقاطع مسترجعة من قاعدة المعرفة وأدلة العنصر المختار، وتُرفق بمصادرها؛ وإن لم يجد المساعد جوابًا موثوقًا يقول ذلك ولا يخمّن.</p>
 {% endif %}
-  <hr><h3>{{ icon('search') }}اسأل قاعدة المعرفة (RAG) <span class="end small muted">إجابات من مقاطع مسترجعة فقط، مع المصدر</span></h3>
-  <form class="row" method="get">{% if s %}<input type="hidden" name="scan" value="{{ s.id }}">{% endif %}
-  <input name="kb" value="{{ kb.q if kb else '' }}" placeholder="مثال: ما معنى «أدلة غير كافية»؟ / كيف يعمل DMARC؟ / ماذا أفعل بعد الضغط على رابط تصيد؟" style="flex:1"><button class="btn">اسأل</button></form>
-  {% if kb %}<pre class="report mt">{{ kb.text }}</pre>
-  {% if kb.sources %}<p class="small muted mt-s">المصادر: {% for x in kb.sources %}<span class="chip">{{ x.title }}</span> {% endfor %}</p>{% endif %}
-  <p class="small muted">{{ kb.engine }}</p>{% endif %}
-{% if not report %}
-  <h3>{{ icon('spark') }}اختر فحصًا للتحقيق فيه {{ status('proto') }}</h3>
-  <p class="small muted">يشرح المساعد الحكم، ويلخّص الأدلة، ويحدد الهدف المرجّح، ويقترح إجراءات دفاعية، ويجيب عن أسئلة المحلل.
-  يعتمد فقط على الأدلة المخزنة ولا يخترع نتائج. إذا كان نموذج لغوي محلي يعمل (Ollama — مجاني وبدون إنترنت) يكتب السرد، وإلا يستخدم قالبًا تحليليًا ثابتًا.</p>
+  <form class="row" method="get">{% if item %}<input type="hidden" name="{{ item.kind }}" value="{{ item.id }}">{% endif %}
+  <input name="ask" value="{{ qa.q if qa else '' }}" maxlength="500" placeholder="{{ 'مثال: لماذا هذا الحكم؟ / ما الإجراءات المقترحة؟ / ما نتيجة المصادقة؟' if item else 'مثال: ما معنى «أدلة غير كافية»؟ / كيف يعمل DMARC؟ / ماذا أفعل بعد الضغط على رابط تصيد؟' }}" style="flex:1"><button class="btn">اسأل</button></form>
+  <div class="row mt-s small">{% for x in (['لماذا هذا الحكم؟','ما الإجراءات المقترحة؟','ما هو الدليل الأقوى؟'] if item else ['ما معنى أدلة غير كافية؟','ما الفرق بين SPF وDKIM وDMARC؟','ماذا أفعل بعد الضغط على رابط تصيد؟','ما هو HTML smuggling؟']) %}<a class="chip" href="?{{ qs ~ '&' if qs }}ask={{ x|urlencode }}">{{ x }}</a>{% endfor %}</div>
+  {% if qa %}
+  <pre class="report mt">{{ qa.text }}</pre>
+  {% if qa.sources %}<p class="small muted mt-s">المصادر: {% for x in qa.sources %}<span class="chip">[{{ x.n }}] {{ x.title }}</span> {% endfor %}</p>{% endif %}
+  <p class="small muted">{% if qa.provider == 'gemini' %}صِيغت الإجابة بنموذج Gemini وتحققنا آليًا من أنها لا تخرج عن المقاطع.{% elif qa.provider == 'ollama' %}صِيغت الإجابة بنموذج محلي (Ollama) وتحققنا آليًا من التزامها بالمقاطع.{% else %}إجابة استرجاعية: مقاطع من المصادر كما هي، بدون توليد.{% endif %}{% if qa.note %} {{ qa.note }}{% endif %}</p>
+  {% endif %}
+{% if report %}
+  <hr><h3>{{ icon('spark') }}تقرير التحقيق <span class="end small muted">{{ report.engine }}</span></h3>
+  <pre class="report">{{ report.text }}</pre>
+  <p class="small muted mt-s">التقرير يعتمد فقط على الأدلة المخزنة لهذا الفحص.</p>
 {% endif %}
 </div>
-<div class="card"><h3>{{ icon('link') }}الفحوصات</h3>
-<p class="small mb"><span class="live"><i style="background:{{ 'var(--good)' if llm else 'var(--unk)' }}"></i>النموذج اللغوي المحلي: {{ 'يعمل' if llm else 'غير مشغّل (وضع القالب)' }}</span></p>
-<div class="tbl"><table>{% for r in risky %}<tr><td><a href="?scan={{ r.id }}">#{{ r.id }}</a></td><td>{{ verdict(r.verdict) }}</td><td><span class="trunc mono small" style="max-width:170px">{{ r.url }}</span></td></tr>
-{% else %}<tr><td>{{ empty('لا توجد فحوصات بعد.') }}</td></tr>{% endfor %}</table></div></div>
+<div class="card"><h3>{{ icon('link') }}اختر عنصرًا</h3>
+<p class="small mb"><span class="live"><i style="background:{{ 'var(--good)' if (llm.gemini or llm.providers) else 'var(--unk)' }}"></i>النموذج اللغوي: {{ 'Gemini مفعّل' if llm.gemini else ('نموذج محلي (Ollama) يعمل' if llm.ollama else 'غير مفعّل (إجابات استرجاعية)') }}</span></p>
+{% if llm.gemini %}<p class="small muted">عند تفعيل Gemini يُرسل نص السؤال والمقاطع المسترجعة فقط (مع إخفاء عناوين البريد).</p>{% endif %}
+<h4 class="small muted">روابط</h4>
+<div class="tbl"><table>{% for r in risky %}<tr><td><a href="?scan={{ r.id }}">#{{ r.id }}</a></td><td>{{ verdict(r.verdict) }}</td><td><span class="trunc mono small" style="max-width:150px">{{ r.url }}</span></td></tr>
+{% else %}<tr><td>{{ empty('لا توجد فحوصات بعد.') }}</td></tr>{% endfor %}</table></div>
+{% if emails %}<h4 class="small muted mt-s">رسائل بريد</h4><div class="tbl"><table>{% for r in emails %}<tr><td><a href="?email={{ r.id }}">#{{ r.id }}</a></td><td>{{ verdict(r.verdict) }}</td><td><span class="trunc small" style="max-width:150px">{{ r.subject or r.sender }}</span></td></tr>{% endfor %}</table></div>{% endif %}
+{% if files %}<h4 class="small muted mt-s">ملفات</h4><div class="tbl"><table>{% for r in files %}<tr><td><a href="?file={{ r.id }}">#{{ r.id }}</a></td><td>{{ verdict(r.verdict) }}</td><td><span class="trunc mono small" style="max-width:150px">{{ r.filename }}</span></td></tr>{% endfor %}</table></div>{% endif %}
+</div>
 </div>
 {% endblock %}

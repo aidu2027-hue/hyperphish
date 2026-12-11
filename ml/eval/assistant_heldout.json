@@ -1,0 +1,111 @@
+{
+ "answerable": [
+  [
+   "كيف أتأكد أن رابط الـ QR آمن قبل فتحه؟",
+   [
+    "lookalike-qr.md",
+    "phishing-types.md"
+   ]
+  ],
+  [
+   "ايه الفرق بين الـ phishing العادي والموجه؟",
+   [
+    "phishing-types.md"
+   ]
+  ],
+  [
+   "هل ملف PDF ممكن يكون خطر؟",
+   [
+    "files.md"
+   ]
+  ],
+  [
+   "معني Received في الايميل",
+   [
+    "email-red-flags.md"
+   ]
+  ],
+  [
+   "لو حد طلب مني رمز OTP في مكالمة",
+   [
+    "phishing-types.md",
+    "hardening.md"
+   ]
+  ],
+  [
+   "how do I block a phishing domain",
+   [
+    "ioc-threat-intel.md",
+    "respond.md"
+   ]
+  ],
+  [
+   "ليه نظام الكشف ممكن يغلط في موقع سليم؟",
+   [
+    "url-false-positives.md",
+    "limits.md"
+   ]
+  ],
+  [
+   "ما الذي يفحصه النظام في الصفحة نفسها؟",
+   [
+    "layers.md"
+   ]
+  ],
+  [
+   "ازاي أعرف إن الإيميل متزور؟",
+   [
+    "email-red-flags.md",
+    "email.md"
+   ]
+  ],
+  [
+   "هل الدومين الجديد مريب؟",
+   [
+    "layers.md",
+    "ioc-threat-intel.md"
+   ]
+  ],
+  [
+   "ماهي أنواع الملفات الخطرة؟",
+   [
+    "files.md",
+    "phishing-types.md"
+   ]
+  ],
+  [
+   "يعني ايه كونفيدنس في حكم البريد؟",
+   [
+    "platform-guide.md",
+    "email.md"
+   ]
+  ],
+  [
+   "VirusTotal بيفحص الملف بإيه؟",
+   [
+    "files.md",
+    "ioc-threat-intel.md"
+   ]
+  ],
+  [
+   "what should I do after entering my password on a fake site",
+   [
+    "respond.md"
+   ]
+  ],
+  [
+   "كيف يعمل الكشف على الدومينات المقلدة بالصور البصرية؟",
+   [
+    "layers.md"
+   ]
+  ]
+ ],
+ "unanswerable": [
+  "كم عدد سكان اليابان؟",
+  "ازاي أركب مروحة سقف",
+  "what is the best programming language",
+  "ما هي عاصمة أستراليا",
+  "اديني نكتة",
+  "مين اخترع الكهرباء"
+ ]
+}

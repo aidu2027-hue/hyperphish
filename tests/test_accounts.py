@@ -91,6 +91,26 @@ class Accounts(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn("معنى الأحكام", r.get_data(as_text=True))
 
+    def test_assistant_page_for_email_and_file_items(self):
+        eid = db.save_json_row("emails", {"user": "admin", "subject": "فاتورة", "sender": "x@evil.example", "from_domain": "evil.example",
+                                          "verdict": "Suspicious", "score": 41,
+                                          "result": {"verdict": "Suspicious", "score": 41, "confidence": "medium", "from_domain": "evil.example",
+                                                     "auth": {"spf": {"result": "fail"}}, "evidence": [{"type": "reply_to", "description": "Reply-To بدومين مختلف."}]}})
+        fid = db.save_json_row("files", {"user": "admin", "source": "upload", "filename": "a.html", "size": 5, "sha256": "0" * 64,
+                                         "ftype": "html", "verdict": "Dangerous", "score": 70,
+                                         "result": {"filename": "a.html", "type_ar": "HTML", "verdict": "Dangerous", "score": 70,
+                                                    "evidence": [{"type": "html_smuggling", "description": "HTML smuggling: بناء ملف داخل المتصفح."}]}})
+        a = self.client()
+        a.post("/login", data={"username": "admin", "password": "AdminPass123"})
+        for url, needle in ((f"/analyst?email={eid}&ask=ما نتيجة SPF", "fail"), (f"/analyst?file={fid}&ask=لماذا هذا الحكم", "HTML smuggling"),
+                            (f"/analyst?email={eid}", "تحليل بريد"), ("/analyst?email=99999", None)):
+            r = a.get(url)
+            if needle is None:
+                self.assertEqual(r.status_code, 404)
+            else:
+                self.assertEqual(r.status_code, 200, url)
+                self.assertTrue(needle in r.get_data(as_text=True), url)
+
 
 if __name__ == "__main__":
     unittest.main()

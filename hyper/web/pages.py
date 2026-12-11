@@ -386,22 +386,36 @@ def incident_detail(iid):
 # ------------------------------------------------------------------ analyst
 @bp.route("/analyst")
 def analyst():
+    from ..services import assistant
     sid = request.args.get("scan", type=int)
-    report = None
-    s = None
+    eid = request.args.get("email", type=int)
+    fid = request.args.get("file", type=int)
+    report = s = ctx = item = None
     if sid:
         s = db.get_scan(sid) or abort(404)
         report = reports.analyst_report(s)
-    risky = db.query("SELECT id,url,verdict,score FROM scans ORDER BY (verdict='Dangerous') DESC, id DESC LIMIT 40")
+        ctx = assistant.scan_context(s)
+        item = {"kind": "scan", "id": sid, "label": f"فحص رابط #{sid}", "verdict": s["verdict"], "title": s["url"],
+                "link": url_for("pages.scan_detail", scan_id=sid)}
+    elif eid:
+        e = db.one("SELECT * FROM emails WHERE id=?", (eid,)) or abort(404)
+        ctx = assistant.email_context(e)
+        item = {"kind": "email", "id": eid, "label": f"تحليل بريد #{eid}", "verdict": e["verdict"],
+                "title": e["subject"] or e["sender"], "link": url_for("pages.email_detail", eid=eid)}
+    elif fid:
+        f = db.one("SELECT * FROM files WHERE id=?", (fid,)) or abort(404)
+        ctx = assistant.file_context(f)
+        item = {"kind": "file", "id": fid, "label": f"تحليل ملف #{fid}", "verdict": f["verdict"],
+                "title": f["filename"], "link": url_for("pages.file_detail", fid=fid)}
+    question = (request.args.get("ask") or request.args.get("q") or request.args.get("kb") or "").strip()
     qa = None
-    if sid and request.args.get("q"):
-        qa = {"q": request.args["q"], **reports.answer(s, request.args["q"])}
-    kb = None
-    if request.args.get("kb"):
-        from ..services import rag
-        kb = {"q": request.args["kb"][:500], **rag.ask(request.args["kb"], s)}
-    return render_template("analyst.html", active="analyst", report=report, s=s, risky=risky, qa=qa, kb=kb,
-                           llm=reports.ollama_available())
+    if question:
+        qa = {"q": question[:500], **assistant.ask(question, ctx, user=(g.get("user") or {}).get("username", ""))}
+    risky = db.query("SELECT id,url,verdict,score FROM scans ORDER BY (verdict='Dangerous') DESC, id DESC LIMIT 25")
+    emails = db.query("SELECT id,subject,sender,verdict FROM emails ORDER BY id DESC LIMIT 10")
+    files_ = db.query("SELECT id,filename,verdict FROM files ORDER BY id DESC LIMIT 10")
+    return render_template("analyst.html", active="analyst", report=report, s=s, item=item, risky=risky, emails=emails,
+                           files=files_, qa=qa, llm=assistant.status())
 
 
 # ------------------------------------------------------------------ reports + exports
