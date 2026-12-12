@@ -334,3 +334,18 @@ def extract_static(soup, html, page_url, reg_of):
         ind.append(("low", "حقل رفع ملف"))
     f["indicators"] = ind
     return f
+
+
+# Derived features (computed from the 49 stored features, so old and new training data both have them and the live site computes them identically)
+DERIVED = ["brand_owned_present", "login_shell", "pw_brand_unowned", "cred_form_external", "brand_owned_login", "ext_heavy_shell"]
+
+
+def derive(f):
+    """dict of page features -> dict of DERIVED. `brand_owned_present`: a brand is shown and no brand is shown that the page's own domain does not own."""
+    owned = int(f.get("brand_mentions", 0) > 0 and not f.get("brand_title_mismatch", 0) and not f.get("brand_text_mismatch", 0))
+    pw = f.get("n_password", 0) > 0 or f.get("n_login_forms", 0) > 0
+    shell = int((f.get("n_forms", 0) > 0 or f.get("n_inputs", 0) > 0) and f.get("text_words_log", 0) < 3.0)
+    unowned = int(pw and (f.get("brand_title_mismatch", 0) or f.get("brand_text_mismatch", 0) > 0))
+    return {"brand_owned_present": owned, "login_shell": shell, "pw_brand_unowned": unowned,
+            "cred_form_external": int(pw and f.get("form_external", 0) > 0), "brand_owned_login": int(owned and (pw or f.get("n_email_inputs", 0) > 0)),
+            "ext_heavy_shell": int(f.get("n_scripts", 0) >= 3 and f.get("script_external_ratio", 0) > 0.8 and f.get("text_words_log", 0) < 3.0)}

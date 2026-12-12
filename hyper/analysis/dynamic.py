@@ -7,10 +7,20 @@ from .. import config
 
 def run(url, static_pw, reg_of):
     """-> dict {status, reason?, evidence:[(kind, severity, text, points)], summary:{...}, rendered_feats?}"""
-    if not config.DYNAMIC_ANALYSIS:
-        return {"status": "skipped", "reason": "التحليل الديناميكي غير مفعّل على هذه النسخة (يحتاج بيئة معزولة لا توفرها الاستضافة الحالية)."}
-    from ..sandbox import runner
-    r = runner.analyze(url, timeout=config.DYNAMIC_TIMEOUT)
+    if config.SANDBOX_URL and config.SANDBOX_TOKEN:            # separate worker host: untrusted pages never run on the app server
+        import requests
+        try:
+            resp = requests.post(config.SANDBOX_URL + "/analyze", json={"url": url}, headers={"Authorization": "Bearer " + config.SANDBOX_TOKEN},
+                                 timeout=config.DYNAMIC_TIMEOUT + 20)
+            r = resp.json() if resp.status_code == 200 else {"status": "error", "reason": f"sandbox service http {resp.status_code}"}
+        except Exception as e:
+            r = {"status": "error", "reason": "sandbox service unreachable (" + type(e).__name__ + ")"}
+        where = "remote"
+    elif config.DYNAMIC_ANALYSIS:
+        from ..sandbox import runner
+        r = runner.analyze(url, timeout=config.DYNAMIC_TIMEOUT); where = "local"
+    else:
+        return {"status": "skipped", "reason": "لم يُربط خادم Sandbox منفصل بهذه النسخة بعد (الاستضافة الحالية لا تشغّل متصفحًا معزولًا)."}
     if r.get("status") != "ok":
         return {"status": r.get("status", "error"), "reason": r.get("reason") or "", "evidence": []}
     ev = []
@@ -35,8 +45,10 @@ def run(url, static_pw, reg_of):
     if internal:
         ev.append(("internal_probe", "high", f"الصفحة حاولت الاتصال بعناوين داخلية/خاصة ({internal[0]['host']}) — تم منعها بالعزل.", 25))
     hosts = {e["host"] for e in r.get("egress", []) if e["allowed"]}
-    return {"status": "ok", "evidence": ev,
+    return {"status": "ok", "where": where, "evidence": ev,
             "summary": {"final_url": r.get("final_url"), "seconds": r.get("seconds"), "requests": len(r.get("requests", [])),
                         "external_hosts": len(hosts), "dialogs": len(r.get("dialogs", [])), "popups": r.get("popups", 0),
-                        "downloads": r.get("downloads", 0), "blocked_connections": r.get("egress_blocked", 0), "dom": ds},
+                        "downloads": r.get("downloads", 0), "blocked_connections": r.get("egress_blocked", 0), "dom": ds,
+                        "redirects": [{"to": x.get("to"), "status": x.get("status")} for x in r.get("redirects", [])[:10]],
+                        "external_hosts_list": sorted(hosts)[:15], "title": r.get("title")},
             "dom_html": r.get("dom_html", "")}

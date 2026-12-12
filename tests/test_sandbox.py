@@ -136,3 +136,31 @@ class DynamicLayer(unittest.TestCase):
         kinds = {e["type"] for e in r["evidence"]}
         self.assertIn("dynamic_password_field", kinds); self.assertIn("dialogs", kinds)
         self.assertGreater(r["dynamic"]["rendered_prob_phishing"], 0.5)
+
+
+@unittest.skipUnless(runner.available()[0], "sandbox prerequisites missing")
+class RemoteService(unittest.TestCase):
+    """The web app talks to a separate sandbox service over HTTP with a bearer token; wrong/missing token is refused."""
+    def test_service_roundtrip_and_auth(self):
+        import requests
+        from unittest import mock
+        from hyper import config
+        from hyper.sandbox import service
+        os.environ["SANDBOX_TOKEN"] = "t0ken-for-test"
+        srv = service.make_server("127.0.0.1", 0); port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{port}"
+        try:
+            self.assertEqual(requests.post(base + "/analyze", json={"url": "http://1.1.1.1/"}).status_code, 401)
+            self.assertEqual(requests.post(base + "/analyze", json={"url": "http://1.1.1.1/"}, headers={"Authorization": "Bearer nope"}).status_code, 401)
+            r = requests.post(base + "/analyze", json={"url": "http://169.254.169.254/"}, headers={"Authorization": "Bearer t0ken-for-test"}).json()
+            self.assertEqual(r["status"], "refused")
+            from hyper.analysis import dynamic
+            with mock.patch.object(config, "SANDBOX_URL", base), mock.patch.object(config, "SANDBOX_TOKEN", "t0ken-for-test"):
+                d = dynamic.run("http://10.0.0.1/", 0, lambda h: h)
+            self.assertEqual(d["status"], "refused")
+            with mock.patch.object(config, "SANDBOX_URL", base), mock.patch.object(config, "SANDBOX_TOKEN", "wrong"):
+                d = dynamic.run("http://1.1.1.1/", 0, lambda h: h)
+            self.assertEqual(d["status"], "error")
+        finally:
+            srv.shutdown()

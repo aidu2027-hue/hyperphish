@@ -179,6 +179,7 @@ def analyze(url, find_domain):
     js_redirect = bool(re.search(r"(window|document|top)\.location(\.href)?\s*=|location\.replace\s*\(", raw_low))
     obf = [p for p in OBFUSCATION if re.search(p, html, re.I)]
     exfil = sorted({desc for pat, desc in EXFIL_PATTERNS.items() if pat in raw_low})
+    f["js_shell"] = bool(len(text.split()) < 40 and len(scripts) >= 3)      # almost no readable HTML: the page is built by JavaScript
     f.update(iframes=len(iframes), hidden_iframes=hidden_if, scripts=len(scripts), external_scripts=ext_scripts,
              meta_refresh=meta_refresh, js_redirect=js_redirect, obfuscation_patterns=len(obf), exfil_endpoints=exfil)
 

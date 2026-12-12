@@ -124,7 +124,13 @@ def content_gauge(c):
     else:
         level = "Unknown"
     sc = gauge_score(level, prob, rules)
-    return {"level": level, "score": sc, "label": LEVELS[level][0], "prob": prob, "score_note": score_note(level, sc, prob)}
+    note = score_note(level, sc, prob)
+    shell = bool((c.get("facts") or {}).get("js_shell"))
+    dyn_ok = (c.get("dynamic") or {}).get("status") == "ok"
+    if shell and level == "Unknown" and not dyn_ok:
+        note += (" سبب نقص الأدلة: الصفحة «قشرة JavaScript» (HTML الأصلي يكاد يخلو من المحتوى لأن الصفحة تُبنى بالجافاسكربت)، "
+                 "فالتحليل الثابت محدود. يلزم التحليل الديناميكي (تشغيل الصفحة في متصفح معزول) لحكم أدق، وهو غير متصل بهذه النسخة حاليًا.")
+    return {"level": level, "score": sc, "label": LEVELS[level][0], "prob": prob, "score_note": note}
 
 
 def qr_gauge(analysis):

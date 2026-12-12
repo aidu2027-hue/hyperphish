@@ -75,3 +75,20 @@ Independent test: `pages_round2.jsonl` (955 pages fetched by us in Dec 2026, 98 
 
 Caveats: pool CV (0.974) is inflated by source differences (HF phishing vs Common Crawl legit), so only the round-2 numbers count; the 955 pages are also what the stacker's weights/thresholds are fitted on (cross-validated by domain), while content-v3 itself never saw them. Phishing pages without any form/credential signal are excluded from training by design, so the model targets credential-harvesting pages. Label certainty for HF pages = feed membership + page-content evidence (no per-page human review).
 Static HTML analysis (`page_features.extract_static`): 30 extra indicators (login-form structure, hidden iframes, obfuscated JS, external redirects, anchor-text mismatch...) shown in the report; no code is executed. The models use only the 49 features available for old data too.
+
+## Update 12 Dec 2026 (d): content recipe comparison, Gmail sign-in case, sandbox service
+
+Setup (ml/train_page_v3b.py): pool of 22,789 pages (old + HF phishing + Common Crawl legit + 92 Common Crawl pages from official brand domains); 20% of DOMAINS held out (T2, 4,558 pages), plus the 962 round-2 pages fetched by us (T1). Threshold per candidate = 2% FPR on domain-grouped OOF inside the training part only, then applied unchanged. Same data/splits for every candidate.
+
+| Candidate | T1 round-2 AUC | T1 P / R / F1 / FPR | T2 AUC | T2 FPR | legit login pages flagged (round-2, n=141) |
+|---|---|---|---|---|---|
+| A: v3 recipe (no brand pages) | 0.9155 | 0.698 / 0.705 / 0.701 / 3.7% | 0.9738 | 2.6% | 7.1% |
+| B: + brand-owner pages | 0.9206 | 0.676 / 0.676 / 0.676 / 4.0% | 0.9737 | 2.4% | 7.8% |
+| C: + derived features | 0.9193 | 0.705 / 0.705 / 0.705 / 3.6% | 0.9737 | 2.4% | 6.4% |
+| D: C + weight x3 on legit login/brand pages | 0.9255 | 0.697 / 0.724 / 0.710 / 3.9% | 0.9731 | 2.6% | 6.4% |
+| E: C, shallower trees | 0.9227 | 0.702 / 0.695 / 0.699 / 3.6% | 0.9690 | 2.5% | 6.4% |
+| F: logistic regression | 0.9246 | 0.677 / 0.619 / 0.647 / 3.6% | 0.9148 | 2.5% | 5.0% |
+
+Result: no candidate is clearly better than the deployed recipe (differences are inside the noise of 105 phishing pages), so content-v3 stays deployed; nothing was replaced. Full confusion matrices (TN/FP/FN/TP) are printed by the script. Held-out official-brand pages (n=17) are flagged 59% by every candidate: 92 brand pages are too few and Common Crawl has almost no real sign-in pages of Google/PayPal/banks (robots-excluded), so this weakness is NOT fixed by data we can obtain; it is measured, not claimed solved.
+Gmail (mail.google.com -> accounts.google.com sign-in): the page is a JavaScript shell (almost no HTML text), the page-only result is 37.8% = "insufficient evidence". The UI now says so explicitly (js_shell) instead of an unexplained verdict. The proper fix is scoring the rendered DOM, which needs the external sandbox service (not connected yet).
+Sandbox service: `python -m hyper.sandbox.service` (token-protected HTTP API, 2 parallel analyses) + site wiring via HYPER_SANDBOX_URL/HYPER_SANDBOX_TOKEN; tested end-to-end locally (auth, refusal of internal URLs, app->service call). Not deployed to a production host: no hosting account/credentials available to me.
