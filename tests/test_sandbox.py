@@ -193,3 +193,20 @@ class VercelBackend(unittest.TestCase):
         self.assertNotIn("tok_secret", json.dumps(r))
         self.assertEqual(seen["env"]["VERCEL_TOKEN"], "tok_secret")
         self.assertNotIn("HYPER_VBOX_TOKEN", seen["env"])
+
+    def test_child_gets_the_apps_import_path(self):
+        """Vercel keeps packages outside site-packages; the child must inherit sys.path (no -I) or `import vercel` fails."""
+        from unittest import mock
+        from hyper import config
+        from hyper.sandbox import vbox
+        seen = {}
+
+        def fake(cmd, env=None, **kw):
+            seen["cmd"], seen["env"] = cmd, env
+            class P: stdout = b'{"status": "ok"}\n'
+            return P()
+        with mock.patch.object(config, "VBOX_TOKEN", "t"), mock.patch.object(config, "VBOX_TEAM", "t"), mock.patch.object(config, "VBOX_PROJECT", "p"), \
+                mock.patch("subprocess.run", fake), mock.patch("hyper.sandbox.egress.resolve_public", return_value=("93.184.216.34", "")):
+            vbox.analyze("http://example.com/")
+        self.assertNotIn("-I", seen["cmd"])
+        self.assertIn(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(vbox.__file__)))), seen["env"]["PYTHONPATH"].split(os.pathsep))

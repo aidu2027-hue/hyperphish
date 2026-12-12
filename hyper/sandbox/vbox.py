@@ -14,9 +14,13 @@ def analyze(url, timeout=75):
     if not ok:
         return {"status": "refused", "reason": why}
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "VERCEL_TOKEN": config.VBOX_TOKEN, "VERCEL_TEAM_ID": config.VBOX_TEAM,
-           "VERCEL_PROJECT_ID": config.VBOX_PROJECT, "HYPER_VBOX_NAME": config.VBOX_NAME, "HOME": "/tmp"}
+           "VERCEL_PROJECT_ID": config.VBOX_PROJECT, "HYPER_VBOX_NAME": config.VBOX_NAME, "HOME": "/tmp",
+           # Vercel's Python runtime keeps the installed packages in directories it adds to sys.path itself (not site-packages),
+           # so the child must be handed the same import path; `-I` (which drops PYTHONPATH) was the cause of ModuleNotFoundError.
+           "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)}
+    flags = ["-P"] if sys.version_info >= (3, 11) else []     # keep this package's own modules (runner.py, ...) off the child's import path
     try:
-        p = subprocess.run([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "vbox_job.py"), url],
+        p = subprocess.run([sys.executable, *flags, os.path.join(os.path.dirname(os.path.abspath(__file__)), "vbox_job.py"), url],
                            env=env, capture_output=True, timeout=timeout)
         lines = p.stdout.decode("utf-8", "replace").strip().splitlines()
         return json.loads(lines[-1]) if lines else {"status": "error", "reason": "no output from sandbox client"}

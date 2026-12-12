@@ -13,7 +13,7 @@ PY = "/home/ubuntu/venv/bin/python"
 
 async def main(url):
     from vercel.sandbox import get_or_create_sandbox
-    box, _ = await get_or_create_sandbox(name=NAME, resume=True, persistent=True, execution_time_limit=300)
+    box, _ = await get_or_create_sandbox(name=NAME, resume=True)
     try:
         r = await box.run_command(PY, ["-I", HOME + "/hyper/sandbox/cli.py", url],
                                   env={"PLAYWRIGHT_BROWSERS_PATH": "/opt/pw", "SANDBOX_EXTERNAL_CONTAINMENT": "0", "HOME": "/home/ubuntu"},
@@ -31,4 +31,6 @@ if __name__ == "__main__":
     try:
         print(json.dumps(asyncio.run(main(sys.argv[1]))))
     except Exception as e:                                  # never leak credentials or tracebacks into the report
-        print(json.dumps({"status": "error", "reason": "vercel sandbox call failed (" + type(e).__name__ + ")"}))
+        extra = (" " + str(e.name)) if isinstance(e, ImportError) and getattr(e, "name", None) else ""
+        code = (" http " + str(e.status_code)) if getattr(e, "status_code", None) else ""
+        print(json.dumps({"status": "error", "reason": "vercel sandbox call failed (" + type(e).__name__ + extra + code + ")"}))
