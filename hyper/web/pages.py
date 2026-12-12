@@ -138,6 +138,24 @@ def cron_feeds():
     return {k: feeds.refresh(k).get("status") for k in list(feeds.FEEDS)}
 
 
+_COLLECT_KEY_SHA256 = "47a2247c81277a44a5aff504451e40b70f7b86b67cc9c4523118b5349fc1c159"      # sha256 of a one-time key held outside the repo; the route is removed after the collection
+
+
+@bp.route("/collect/<action>")
+def collect(action):
+    """Dataset collection for model evaluation. Needs the one-time key (?k=), takes NO URL from the request: it can only start/poll/read a fixed,
+    finite queue (kb/collect_queue.tsv) that runs in a dedicated Vercel Sandbox."""
+    import hashlib
+    import hmac
+    import os as _os
+    if _os.environ.get("HYPER_COLLECT", "1") != "1":
+        abort(404)
+    if not hmac.compare_digest(hashlib.sha256(request.args.get("k", "").encode()).hexdigest(), _COLLECT_KEY_SHA256):
+        abort(404)
+    from ..sandbox import vbox
+    return vbox.collect(action, request.args.get("a", 0, type=int), request.args.get("b", 40, type=int))
+
+
 @bp.route("/settings/import", methods=["POST"])
 def import_backup():
     """Admin: merge a backup of the local database (instance/hyper.db) into this server's database."""

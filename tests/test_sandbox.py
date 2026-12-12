@@ -301,3 +301,19 @@ class TokenDiscovery(unittest.TestCase):
         vj = self._job()
         with mock.patch.dict(os.environ, {"VERCEL_OIDC_TOKEN": "x"}, clear=True), mock.patch.object(vj, "_api", side_effect=AssertionError("no api call")):
             self.assertEqual(vj.resolve_credentials(), "oidc")
+
+
+class CollectRoute(unittest.TestCase):
+    def setUp(self):
+        from hyper import create_app
+        self.c = create_app().test_client()
+
+    def test_needs_key_and_is_otherwise_404(self):
+        self.assertEqual(self.c.get("/collect/status").status_code, 404)
+        self.assertEqual(self.c.get("/collect/start?k=wrong").status_code, 404)
+
+    def test_queue_is_fixed_and_labelled(self):
+        import os
+        rows = [l.split("\t") for l in open(os.path.join(os.path.dirname(__file__), "..", "kb", "collect_queue.tsv")) if l.strip()]
+        self.assertTrue(all(r[0] in "01" and r[1].startswith("http") for r in rows))
+        self.assertGreater(len(rows), 500)

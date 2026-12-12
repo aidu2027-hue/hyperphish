@@ -46,3 +46,22 @@ def analyze(url, timeout=75):
         return {"status": "error", "reason": "sandbox timed out"}
     except Exception as e:
         return {"status": "error", "reason": "sandbox client failed (" + type(e).__name__ + ")"}
+
+
+def collect(action, a=0, b=40, timeout=55):
+    """Dataset collection control (start / status / results) against the dedicated collection sandbox. Same credential rules as analyze()."""
+    if action not in ("start", "status", "results"):
+        return {"status": "error", "reason": "bad action"}
+    oidc = _oidc()
+    cred = {"VERCEL_OIDC_TOKEN": oidc} if oidc else {"VERCEL_TOKEN": config.VBOX_TOKEN, "HYPER_PROJECT_HINT": os.environ.get("VERCEL_PROJECT_ID", "")}
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), **cred, "HOME": "/tmp", "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)}
+    flags = ["-P"] if sys.version_info >= (3, 11) else []
+    try:
+        p = subprocess.run([sys.executable, *flags, os.path.join(os.path.dirname(os.path.abspath(__file__)), "vbox_job.py"), "--collect", action,
+                            str(int(a)), str(max(1, min(int(b), 60)))], env=env, capture_output=True, timeout=timeout)
+        lines = p.stdout.decode("utf-8", "replace").strip().splitlines()
+        return json.loads(lines[-1]) if lines else {"status": "error", "reason": "no output"}
+    except subprocess.TimeoutExpired:
+        return {"status": "error", "reason": "timed out"}
+    except Exception as e:
+        return {"status": "error", "reason": type(e).__name__}

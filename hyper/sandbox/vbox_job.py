@@ -36,8 +36,18 @@ cd "$HOME/hp" && exec "$HOME/venv/bin/python" -I "$HOME/hp/hyper/sandbox/cli.py"
 """
 
 
-def bundle():
-    """tar.gz with the in-VM code (never any secret) + the two scripts."""
+COLLECT_SH = r"""#!/bin/bash
+echo $$ > "$HOME/collect.pid"; rm -f "$HOME/collect_done"
+export PLAYWRIGHT_BROWSERS_PATH="$HOME/pw" SANDBOX_EXTERNAL_CONTAINMENT=0
+cd "$HOME/hp"
+"$HOME/venv/bin/pip" install -q beautifulsoup4 tldextract >> "$HOME/collect_setup.log" 2>&1
+for s in 0 1; do "$HOME/venv/bin/python" -I hyper/sandbox/collect.py queue.tsv "$HOME/out_$s.jsonl" $s 2 >> "$HOME/collect_$s.log" 2>&1 & done
+wait; touch "$HOME/collect_done"
+"""
+
+
+def bundle(collect=False):
+    """tar.gz with the in-VM code (never any secret) + the two scripts (+ the collection queue when collect=True)."""
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as t:
         def add(name, data, mode=0o644):
@@ -50,6 +60,13 @@ def bundle():
         for f in FILES:
             with open(os.path.join(HERE, f), "rb") as fh:
                 add("hyper/sandbox/" + f, fh.read())
+        if collect:
+            add("hyper/analysis/__init__.py", b"")
+            for src, dst in (("../analysis/page_features.py", "hyper/analysis/page_features.py"), ("collect.py", "hyper/sandbox/collect.py"),
+                             ("../../kb/collect_queue.tsv", "queue.tsv")):
+                with open(os.path.join(HERE, src), "rb") as fh:
+                    add(dst, fh.read())
+            add("collect.sh", COLLECT_SH.encode(), 0o755)
         add("setup.sh", SETUP_SH.encode(), 0o755)
         add("run.sh", RUN_SH.encode(), 0o755)
     return buf.getvalue()
@@ -96,6 +113,37 @@ async def sh(box, script, **kw):
     return (r.stdout or b"").decode("utf-8", "replace").strip()
 
 
+async def collect(action, a=0, b=40):
+    """Dataset collection in its OWN named sandbox (never the one user scans use, which stops itself after every scan)."""
+    from datetime import timedelta
+    from vercel.sandbox import get_or_create_sandbox
+    resolve_credentials()
+    box, _ = await get_or_create_sandbox(name=os.environ.get("HYPER_COLLECT_NAME", "hp-collect-lab"), resume=True, execution_time_limit=2700)
+    if await sh(box, 'test -f "$HOME/.hp_ready" && echo READY') != "READY":
+        state = await sh(box, 'if [ -f "$HOME/.hp_setup_rc" ]; then echo "FAILED rc=$(cat "$HOME/.hp_setup_rc")"; elif [ -f "$HOME/.hp_setup_started" ]; then echo RUNNING; else echo IDLE; fi')
+        if state == "IDLE":
+            await box.run_command("bash", ["-c", 'mkdir -p "$HOME/hp" && tar xz -C "$HOME/hp"'], input=bundle(True), capture_output=True)
+            await sh(box, 'cd "$HOME/hp" && (setsid nohup bash "$HOME/hp/setup.sh" > "$HOME/setup.log" 2>&1 < /dev/null &); sleep 1; echo started')
+            state = "STARTED"
+        return {"status": "preparing", "setup": state}
+    live = await sh(box, 'kill -0 "$(cat "$HOME/collect.pid" 2>/dev/null)" 2>/dev/null && echo RUNNING || echo STOPPED')
+    n = await sh(box, 'cat "$HOME"/out_*.jsonl 2>/dev/null | wc -l')
+    done = await sh(box, 'test -f "$HOME/collect_done" && echo DONE || echo NOT')
+    if action == "start" and live != "RUNNING" and done != "DONE":
+        await box.run_command("bash", ["-c", 'mkdir -p "$HOME/hp" && tar xz -C "$HOME/hp"'], input=bundle(True), capture_output=True)
+        try:
+            await box.extend_execution_time_limit(timedelta(minutes=40))
+        except Exception:
+            pass
+        await sh(box, 'cd "$HOME/hp" && (setsid nohup bash "$HOME/hp/collect.sh" > /dev/null 2>&1 < /dev/null &); sleep 1; echo started')
+        live = "STARTED"
+    if action == "results":
+        text = await sh(box, f'cat "$HOME"/out_*.jsonl 2>/dev/null | sed -n "{int(a) + 1},{int(a) + int(b)}p"')
+        return {"status": "ok", "lines": n, "rows": [json.loads(x) for x in text.splitlines() if x.strip()]}
+    return {"status": "ok", "collect": live, "done": done == "DONE", "lines": n,
+            "tail": await sh(box, 'tail -n 3 "$HOME"/collect_*.log 2>/dev/null | cut -c1-200')}
+
+
 async def main(url):
     from vercel.sandbox import get_or_create_sandbox
     resolve_credentials()
@@ -132,6 +180,9 @@ async def main(url):
 
 if __name__ == "__main__":
     try:
+        if sys.argv[1] == "--collect":
+            print(json.dumps(asyncio.run(collect(*sys.argv[2:]))))
+            sys.exit(0)
         print(json.dumps(asyncio.run(main(sys.argv[1]))))
     except Exception as e:                                  # never leak credentials or tracebacks into the report
         extra = (" " + str(e.name)) if isinstance(e, ImportError) and getattr(e, "name", None) else ""
