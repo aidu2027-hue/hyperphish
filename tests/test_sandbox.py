@@ -9,6 +9,7 @@ import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.environ.setdefault("SANDBOX_EXTERNAL_CONTAINMENT", "1")   # lab host: this machine is the throw-away container
 from hyper.sandbox import egress, runner
 
 

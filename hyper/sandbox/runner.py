@@ -70,7 +70,9 @@ def analyze(url, timeout=25, upstream=None, _test_html=None):
     work = tempfile.mkdtemp(prefix="hp-sbx-")
     sock = os.path.join(work, "egress.sock")
     proxy = egress.EgressProxy(sock, ttl=timeout + 10, upstream=upstream).start()
-    env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": work, "TMPDIR": work, "LANG": "C.UTF-8", "PYTHONPATH": ROOT,
+    if os.geteuid() == 0 and os.environ.get("SANDBOX_EXTERNAL_CONTAINMENT") != "1":
+        return {"status": "refused", "reason": "running as root needs SANDBOX_EXTERNAL_CONTAINMENT=1 (the host/container itself must be the sandbox); Chromium's own sandbox cannot run as root"}
+    env = {"SANDBOX_EXTERNAL_CONTAINMENT": os.environ.get("SANDBOX_EXTERNAL_CONTAINMENT", "0"), "PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": work, "TMPDIR": work, "LANG": "C.UTF-8", "PYTHONPATH": ROOT,
            "PLAYWRIGHT_BROWSERS_PATH": os.environ.get("PLAYWRIGHT_BROWSERS_PATH", os.path.expanduser("~/.cache/ms-playwright"))}
     cmd = ["unshare", "--net", "--pid", "--fork", "--mount-proc", "--kill-child", sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "worker.py"),
            url, sock, work, str(timeout)]

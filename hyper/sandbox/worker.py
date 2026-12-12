@@ -3,6 +3,7 @@ usage: python -m hyper.sandbox.worker <url> <egress_unix_socket> <work_dir> <bud
 Output: one JSON object on stdout. The page may run any JavaScript it likes; the only thing it can reach is the relay below,
 which leads to the validating egress proxy (hyper/sandbox/egress.py)."""
 import fcntl
+import os
 import json
 import socket
 import struct
@@ -57,7 +58,7 @@ def main():
     t0 = time.time()
     with sync_playwright() as p:
         b = p.chromium.launch(headless=True, env={"HOME": work, "TMPDIR": work, "PATH": "/usr/bin:/bin"}, args=[
-            "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--disable-background-networking", "--no-first-run",
+            *(["--no-sandbox"] if os.environ.get("SANDBOX_EXTERNAL_CONTAINMENT") == "1" else []), "--disable-gpu", "--disable-dev-shm-usage", "--disable-background-networking", "--no-first-run",
             "--disable-extensions", "--disable-sync", "--mute-audio", "--disable-component-update", "--disable-features=WebRtcHideLocalIpsWithMdns",
             "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--webrtc-ip-handling-policy=disable_non_proxied_udp",
             f"--proxy-server=http://127.0.0.1:{PORT}", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",
