@@ -1,3 +1,4 @@
 {
+  "functions": { "app.py": { "maxDuration": 60 } },
   "crons": [{ "path": "/cron/feeds", "schedule": "0 4 * * *" }]
 }
