@@ -55,6 +55,42 @@ def bundle():
     return buf.getvalue()
 
 
+API = "https://api.vercel.com"
+
+
+def _api(path, token):
+    import urllib.request
+    req = urllib.request.Request(API + path, headers={"Authorization": "Bearer " + token, "User-Agent": "hyperphish-sandbox"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return json.loads(r.read().decode())
+
+
+def resolve_credentials():
+    """Decide which credentials the SDK will use and make them available through the env vars it reads. Returns a short label (never a secret).
+    1) the site's own OIDC token (VERCEL_OIDC_TOKEN): project and team come from the token itself.
+    2) an API token + the team/project that token can actually see: the project is looked up by NAME among the teams of the token's own
+       account (no copied IDs, so a stale ID from another account can never be used)."""
+    if os.environ.get("VERCEL_OIDC_TOKEN"):
+        return "oidc"
+    token = os.environ.get("VERCEL_TOKEN", "")
+    if not token:
+        raise RuntimeError("no credentials")
+    wanted = os.environ.get("HYPER_PROJECT_NAME", "hyperphish")
+    hint = os.environ.get("HYPER_PROJECT_HINT", "")          # the site's own VERCEL_PROJECT_ID when the runtime provides it
+    teams = [t["id"] for t in _api("/v2/teams?limit=100", token).get("teams", [])]
+    user = _api("/v2/user", token).get("user", {})
+    if user.get("defaultTeamId") and user["defaultTeamId"] not in teams:
+        teams.append(user["defaultTeamId"])
+    for tid in teams:
+        try:
+            pr = _api("/v9/projects/" + (hint or wanted) + "?teamId=" + tid, token)
+        except Exception:
+            continue
+        os.environ["VERCEL_TEAM_ID"], os.environ["VERCEL_PROJECT_ID"] = tid, pr["id"]
+        return "token"
+    raise RuntimeError("project not visible to the token")
+
+
 async def sh(box, script, **kw):
     r = await box.run_command("bash", ["-c", script], capture_output=True, **kw)
     return (r.stdout or b"").decode("utf-8", "replace").strip()
@@ -62,6 +98,7 @@ async def sh(box, script, **kw):
 
 async def main(url):
     from vercel.sandbox import get_or_create_sandbox
+    resolve_credentials()
     box, _ = await get_or_create_sandbox(name=NAME, resume=True, execution_time_limit=1500)
     keep_running = False
     try:
@@ -99,4 +136,6 @@ if __name__ == "__main__":
     except Exception as e:                                  # never leak credentials or tracebacks into the report
         extra = (" " + str(e.name)) if isinstance(e, ImportError) and getattr(e, "name", None) else ""
         code = (" http " + str(e.status_code)) if getattr(e, "status_code", None) else ""
-        print(json.dumps({"status": "error", "reason": "vercel sandbox call failed (" + type(e).__name__ + extra + code + ")"}))
+        api = (" code=" + str(e.code)) if getattr(e, "code", None) else ""
+        how = "oidc" if os.environ.get("VERCEL_OIDC_TOKEN") else ("token" if os.environ.get("VERCEL_TOKEN") else "none")
+        print(json.dumps({"status": "error", "reason": "vercel sandbox call failed (" + type(e).__name__ + extra + code + api + "; credentials=" + how + ")"}))

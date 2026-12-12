@@ -16,7 +16,7 @@ def _vbox_ready():
 def _friendly(reason):
     """Plain-Arabic cause for the commonest failures of the Sandbox backend (the raw text stays in brackets)."""
     if "http 403" in reason or "http 401" in reason:
-        return "رفضت Vercel صلاحية الـ Token (" + reason + "): الـ Token يجب أن يكون من الحساب الذي يملك فريق الـ Sandbox."
+        return "رفضت Vercel صلاحية الـ Sandbox (" + reason + ")."
     if "ModuleNotFoundError" in reason:
         return "مكتبة Vercel Sandbox غير مثبتة في بيئة الموقع (" + reason + ")."
     if "timed out" in reason:

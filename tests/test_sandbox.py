@@ -256,3 +256,48 @@ class VercelOidcAndBootstrap(unittest.TestCase):
             with tempfile.NamedTemporaryFile("w", suffix=".sh") as f:
                 f.write(script); f.flush()
                 self.assertEqual(subprocess.run(["bash", "-n", f.name]).returncode, 0, name)
+
+
+class TokenDiscovery(unittest.TestCase):
+    def _job(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("vj2", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hyper", "sandbox", "vbox_job.py"))
+        vj = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(vj)
+        return vj
+
+    def test_team_and_project_are_found_from_the_tokens_own_account(self):
+        vj = self._job()
+        calls = []
+
+        def fake_api(path, token):
+            calls.append(path)
+            if path.startswith("/v2/teams"):
+                return {"teams": [{"id": "team_mine"}]}
+            if path.startswith("/v2/user"):
+                return {"user": {"defaultTeamId": "team_mine"}}
+            if path == "/v9/projects/hyperphish?teamId=team_mine":
+                return {"id": "prj_mine"}
+            raise RuntimeError("404")
+        env = {"VERCEL_TOKEN": "tok", "HYPER_PROJECT_NAME": "hyperphish"}
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(vj, "_api", fake_api):
+            self.assertEqual(vj.resolve_credentials(), "token")
+            self.assertEqual((os.environ["VERCEL_TEAM_ID"], os.environ["VERCEL_PROJECT_ID"]), ("team_mine", "prj_mine"))
+
+    def test_project_not_visible_fails_cleanly(self):
+        vj = self._job()
+
+        def fake_api(path, token):
+            if path.startswith("/v2/teams"):
+                return {"teams": [{"id": "team_a"}]}
+            if path.startswith("/v2/user"):
+                return {"user": {}}
+            raise RuntimeError("404")
+        with mock.patch.dict(os.environ, {"VERCEL_TOKEN": "tok"}, clear=True), mock.patch.object(vj, "_api", fake_api):
+            with self.assertRaises(RuntimeError):
+                vj.resolve_credentials()
+
+    def test_oidc_skips_discovery(self):
+        vj = self._job()
+        with mock.patch.dict(os.environ, {"VERCEL_OIDC_TOKEN": "x"}, clear=True), mock.patch.object(vj, "_api", side_effect=AssertionError("no api call")):
+            self.assertEqual(vj.resolve_credentials(), "oidc")

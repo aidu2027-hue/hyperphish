@@ -20,7 +20,7 @@ def _oidc():
 
 
 def available():
-    return bool(_oidc() or (config.VBOX_TOKEN and config.VBOX_TEAM and config.VBOX_PROJECT))
+    return bool(_oidc() or config.VBOX_TOKEN)
 
 
 def analyze(url, timeout=75):
@@ -29,8 +29,9 @@ def analyze(url, timeout=75):
         return {"status": "refused", "reason": why}
     oidc = _oidc()
     # OIDC first (same account as the site by construction); the manual token trio is only a fallback for non-Vercel hosts
-    cred = {"VERCEL_OIDC_TOKEN": oidc} if oidc else {"VERCEL_TOKEN": config.VBOX_TOKEN, "VERCEL_TEAM_ID": config.VBOX_TEAM,
-                                                    "VERCEL_PROJECT_ID": config.VBOX_PROJECT}
+    # (the team/project IDs of the token are never taken from config: the job discovers them from the token's own account)
+    cred = {"VERCEL_OIDC_TOKEN": oidc} if oidc else {"VERCEL_TOKEN": config.VBOX_TOKEN,
+                                                    "HYPER_PROJECT_HINT": os.environ.get("VERCEL_PROJECT_ID", "")}
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), **cred, "HYPER_VBOX_NAME": config.VBOX_NAME, "HOME": "/tmp",
            # Vercel's Python runtime keeps the installed packages in directories it adds to sys.path itself (not site-packages),
            # so the child must be handed the same import path; `-I` (which drops PYTHONPATH) was the cause of ModuleNotFoundError.
