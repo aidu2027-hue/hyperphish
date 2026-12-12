@@ -46,6 +46,8 @@ VT_KEY_NAMES = ("VT_API_KEY", "VIRUSTOTAL_API_KEY", "VIRUS_TOTAL_API_KEY", "API_
 VT_API_KEY = next((os.environ[n].strip() for n in VT_KEY_NAMES if os.environ.get(n, "").strip()), "")
 
 # feature switches (can be set in .env)
+DYNAMIC_ANALYSIS = os.environ.get("HYPER_DYNAMIC", "0") == "1"        # needs the isolated browser (hyper/sandbox); off on Vercel
+DYNAMIC_TIMEOUT = int(os.environ.get("HYPER_DYNAMIC_TIMEOUT", "25"))
 USE_BERT = os.environ.get("HYPER_USE_BERT", "0") == "1"           # pre-trained BERT is heavy on 8 GB RAM
 AUTO_INCIDENT = os.environ.get("HYPER_AUTO_INCIDENT", "1") == "1"  # Dangerous scan -> incident
 SCREENSHOTS = os.environ.get("HYPER_SCREENSHOTS", "0") == "1"      # local headless screenshot: OFF by default (not isolated)

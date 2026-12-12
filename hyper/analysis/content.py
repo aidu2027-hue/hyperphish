@@ -265,6 +265,28 @@ def analyze(url, find_domain):
         add("dead_links", "medium", f"{int(f['dead_link_ratio'] * 100)}% من الروابط لا تؤدي لأي مكان بينما تطلب الصفحة كلمة مرور "
                                     "(صفحة دخول منسوخة).", 10)
 
+    # ---- dynamic layer (isolated browser): what the page does when its JavaScript runs
+    try:
+        from . import dynamic
+        dyn = dynamic.run(final_url, f["password_fields"], lambda h: _reg(h, find_domain))
+        html_dyn = dyn.pop("dom_html", "")
+        for kind, sev, desc, pts in dyn.get("evidence", []):
+            add(kind, sev, desc, pts)
+        out["dynamic"] = {k: v for k, v in dyn.items() if k != "evidence"}
+        if dyn.get("status") == "ok" and html_dyn and out.get("page_feats_v2"):     # score the DOM AFTER execution too; keep the higher
+            from . import content_model, page_features
+            sd = BeautifulSoup(html_dyn, "html.parser")
+            fd = page_features.extract_static(sd, html_dyn, final_url, lambda h: _reg(h, find_domain))
+            md = content_model.predict_v3({k: fd[k] for k in page_features.FEATURES if k in fd})
+            if md:
+                out["dynamic"]["rendered_prob_phishing"] = md["prob_phishing"]
+                if isinstance(out.get("model"), dict) and md["prob_phishing"] > out["model"].get("prob_phishing", 0):
+                    out["model"]["static_prob_phishing"] = out["model"].get("prob_phishing")
+                    out["model"]["prob_phishing"] = md["prob_phishing"]
+                    out["model"]["scored_on"] = "rendered_dom"
+    except Exception as e:
+        out["dynamic"] = {"status": "error", "reason": type(e).__name__}
+
     if config.USE_BERT and text:
         try:
             from content_analyzer import ai_phishing_score
