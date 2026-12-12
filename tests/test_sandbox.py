@@ -303,17 +303,8 @@ class TokenDiscovery(unittest.TestCase):
             self.assertEqual(vj.resolve_credentials(), "oidc")
 
 
-class CollectRoute(unittest.TestCase):
-    def setUp(self):
+
+class CollectionRemoved(unittest.TestCase):
+    def test_no_public_collect_route(self):
         from hyper import create_app
-        self.c = create_app().test_client()
-
-    def test_needs_key_and_is_otherwise_404(self):
-        self.assertEqual(self.c.get("/collect/status").status_code, 404)
-        self.assertEqual(self.c.get("/collect/start?k=wrong").status_code, 404)
-
-    def test_queue_is_fixed_and_labelled(self):
-        import os
-        rows = [l.split("\t") for l in open(os.path.join(os.path.dirname(__file__), "..", "kb", "collect_queue.tsv")) if l.strip()]
-        self.assertTrue(all(r[0] in "01" and r[1].startswith("http") for r in rows))
-        self.assertGreater(len(rows), 500)
+        self.assertEqual(create_app().test_client().get("/collect/status").status_code, 404)

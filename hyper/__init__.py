@@ -63,7 +63,7 @@ def create_app(testing=False):
         resp.headers.setdefault("X-Content-Type-Options", "nosniff")
         resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         resp.headers.setdefault("Referrer-Policy", "no-referrer")
-        if request.endpoint not in ("pages.landing", "pages.robots", "pages.sitemap", "pages.healthz", "static", "pages.cron_feeds", "pages.collect"):
+        if request.endpoint not in ("pages.landing", "pages.robots", "pages.sitemap", "pages.healthz", "static", "pages.cron_feeds"):
             resp.headers["X-Robots-Tag"] = "noindex, nofollow"      # private pages never go to search engines
         if config.PUBLIC:
             resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
