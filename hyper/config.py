@@ -49,6 +49,10 @@ VT_API_KEY = next((os.environ[n].strip() for n in VT_KEY_NAMES if os.environ.get
 DYNAMIC_ANALYSIS = os.environ.get("HYPER_DYNAMIC", "0") == "1"        # needs the isolated browser (hyper/sandbox); off on Vercel
 SANDBOX_URL = os.environ.get("HYPER_SANDBOX_URL", "").rstrip("/")            # external sandbox worker (hyper/sandbox/service.py)
 SANDBOX_TOKEN = os.environ.get("HYPER_SANDBOX_TOKEN", "")                      # shared secret, only ever sent server-to-server
+VBOX_TOKEN = os.environ.get("HYPER_VBOX_TOKEN", "")                          # Vercel access token of the team that owns the sandbox (server-side only)
+VBOX_TEAM = os.environ.get("HYPER_VBOX_TEAM", "")
+VBOX_PROJECT = os.environ.get("HYPER_VBOX_PROJECT", "")
+VBOX_NAME = os.environ.get("HYPER_VBOX_NAME", "hp-sandbox-lab")
 DYNAMIC_TIMEOUT = int(os.environ.get("HYPER_DYNAMIC_TIMEOUT", "25"))
 USE_BERT = os.environ.get("HYPER_USE_BERT", "0") == "1"           # pre-trained BERT is heavy on 8 GB RAM
 AUTO_INCIDENT = os.environ.get("HYPER_AUTO_INCIDENT", "1") == "1"  # Dangerous scan -> incident

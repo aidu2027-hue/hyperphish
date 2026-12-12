@@ -16,6 +16,9 @@ def run(url, static_pw, reg_of):
         except Exception as e:
             r = {"status": "error", "reason": "sandbox service unreachable (" + type(e).__name__ + ")"}
         where = "remote"
+    elif config.VBOX_TOKEN and config.VBOX_TEAM and config.VBOX_PROJECT:   # throw-away Vercel Sandbox microVM per analysis
+        from ..sandbox import vbox
+        r = vbox.analyze(url); where = "vercel-sandbox"
     elif config.DYNAMIC_ANALYSIS:
         from ..sandbox import runner
         r = runner.analyze(url, timeout=config.DYNAMIC_TIMEOUT); where = "local"

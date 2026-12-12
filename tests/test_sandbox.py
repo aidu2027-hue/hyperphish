@@ -165,3 +165,31 @@ class RemoteService(unittest.TestCase):
             self.assertEqual(d["status"], "error")
         finally:
             srv.shutdown()
+
+
+class VercelBackend(unittest.TestCase):
+    def test_private_targets_never_reach_the_sandbox(self):
+        from unittest import mock
+        from hyper.sandbox import vbox
+        with mock.patch("subprocess.run", side_effect=AssertionError("must not spawn")):
+            for u in ("http://169.254.169.254/latest/meta-data/", "http://127.0.0.1:8080/", "http://10.0.0.5/", "file:///etc/passwd"):
+                self.assertEqual(vbox.analyze(u)["status"], "refused")
+
+    def test_credentials_only_go_to_the_child_and_errors_do_not_leak(self):
+        from unittest import mock
+        from hyper import config
+        from hyper.sandbox import vbox
+        seen = {}
+
+        def fake(cmd, env=None, **kw):
+            seen["env"] = env
+            class P: stdout = b'{"status": "error", "reason": "vercel sandbox call failed (X)"}\n'
+            return P()
+        with mock.patch.object(config, "VBOX_TOKEN", "tok_secret"), mock.patch.object(config, "VBOX_TEAM", "team_x"), \
+                mock.patch.object(config, "VBOX_PROJECT", "prj_x"), mock.patch("subprocess.run", fake), \
+                mock.patch("hyper.sandbox.egress.resolve_public", return_value=("93.184.216.34", "")):
+            r = vbox.analyze("http://example.com/")
+        self.assertEqual(r["status"], "error")
+        self.assertNotIn("tok_secret", json.dumps(r))
+        self.assertEqual(seen["env"]["VERCEL_TOKEN"], "tok_secret")
+        self.assertNotIn("HYPER_VBOX_TOKEN", seen["env"])
