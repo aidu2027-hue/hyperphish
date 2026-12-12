@@ -1,6 +1,6 @@
 {
  "model_version": "page-stacker-v1",
- "trained_utc": "2026-12-11 21:37 UTC",
+ "trained_utc": "2026-12-12 00:27 UTC",
  "C": 0.05,
  "data": {
   "pages": 955,
@@ -13,36 +13,36 @@
  "evaluation": "5x repeated 5-fold cross-validation grouped by registered domain; thresholds from out-of-fold scores",
  "results": {
   "deployed_fusion": {
-   "roc_auc": 0.9327,
-   "pr_auc": 0.7028,
-   "recall_at_fpr_1pct": 0.398,
-   "recall_at_fpr_2pct": 0.52,
-   "recall_at_fpr_3pct": 0.52,
-   "recall_at_fpr_5pct": 0.633
+   "roc_auc": 0.926,
+   "pr_auc": 0.6683,
+   "recall_at_fpr_1pct": 0.388,
+   "recall_at_fpr_2pct": 0.48,
+   "recall_at_fpr_3pct": 0.531,
+   "recall_at_fpr_5pct": 0.622
   },
   "stacker_oof": {
-   "roc_auc": 0.9729,
-   "pr_auc": 0.8748,
-   "recall_at_fpr_1pct": 0.684,
-   "recall_at_fpr_2pct": 0.786,
-   "recall_at_fpr_3pct": 0.806,
-   "recall_at_fpr_5pct": 0.837
+   "roc_auc": 0.9709,
+   "pr_auc": 0.8585,
+   "recall_at_fpr_1pct": 0.663,
+   "recall_at_fpr_2pct": 0.745,
+   "recall_at_fpr_3pct": 0.786,
+   "recall_at_fpr_5pct": 0.816
   },
   "deployed_fusion_verified_only": {
-   "roc_auc": 0.9049,
-   "pr_auc": 0.4658,
-   "recall_at_fpr_1pct": 0.183,
-   "recall_at_fpr_2pct": 0.317,
-   "recall_at_fpr_3pct": 0.317,
-   "recall_at_fpr_5pct": 0.467
+   "roc_auc": 0.8854,
+   "pr_auc": 0.3325,
+   "recall_at_fpr_1pct": 0.159,
+   "recall_at_fpr_2pct": 0.295,
+   "recall_at_fpr_3pct": 0.386,
+   "recall_at_fpr_5pct": 0.432
   },
   "stacker_oof_verified_only": {
-   "roc_auc": 0.9679,
-   "pr_auc": 0.8041,
-   "recall_at_fpr_1pct": 0.65,
-   "recall_at_fpr_2pct": 0.733,
-   "recall_at_fpr_3pct": 0.767,
-   "recall_at_fpr_5pct": 0.8
+   "roc_auc": 0.9672,
+   "pr_auc": 0.7572,
+   "recall_at_fpr_1pct": 0.614,
+   "recall_at_fpr_2pct": 0.682,
+   "recall_at_fpr_3pct": 0.75,
+   "recall_at_fpr_5pct": 0.773
   },
   "ablation": {
    "no_url_score": {
@@ -54,11 +54,11 @@
     "recall_at_fpr_5pct": 0.735
    },
    "no_content_v1_score": {
-    "roc_auc": 0.9723,
-    "pr_auc": 0.8628,
-    "recall_at_fpr_1pct": 0.673,
-    "recall_at_fpr_2pct": 0.796,
-    "recall_at_fpr_3pct": 0.816,
+    "roc_auc": 0.9686,
+    "pr_auc": 0.8425,
+    "recall_at_fpr_1pct": 0.643,
+    "recall_at_fpr_2pct": 0.755,
+    "recall_at_fpr_3pct": 0.776,
     "recall_at_fpr_5pct": 0.837
    },
    "only_page_features": {
@@ -70,56 +70,56 @@
     "recall_at_fpr_5pct": 0.765
    },
    "scores_only": {
-    "roc_auc": 0.9154,
-    "pr_auc": 0.7178,
-    "recall_at_fpr_1pct": 0.469,
-    "recall_at_fpr_2pct": 0.541,
+    "roc_auc": 0.9066,
+    "pr_auc": 0.6705,
+    "recall_at_fpr_1pct": 0.439,
+    "recall_at_fpr_2pct": 0.531,
     "recall_at_fpr_3pct": 0.582,
-    "recall_at_fpr_5pct": 0.673
+    "recall_at_fpr_5pct": 0.633
    }
   },
   "C_sensitivity": {
    "0.01": {
-    "roc_auc": 0.974,
-    "pr_auc": 0.8745,
-    "recall_at_fpr_1pct": 0.755,
-    "recall_at_fpr_2pct": 0.776,
-    "recall_at_fpr_3pct": 0.776,
-    "recall_at_fpr_5pct": 0.837
+    "roc_auc": 0.9709,
+    "pr_auc": 0.8575,
+    "recall_at_fpr_1pct": 0.684,
+    "recall_at_fpr_2pct": 0.735,
+    "recall_at_fpr_3pct": 0.735,
+    "recall_at_fpr_5pct": 0.816
    },
    "0.2": {
-    "roc_auc": 0.9656,
-    "pr_auc": 0.8172,
-    "recall_at_fpr_1pct": 0.673,
-    "recall_at_fpr_2pct": 0.776,
-    "recall_at_fpr_3pct": 0.827,
-    "recall_at_fpr_5pct": 0.837
+    "roc_auc": 0.9631,
+    "pr_auc": 0.7945,
+    "recall_at_fpr_1pct": 0.571,
+    "recall_at_fpr_2pct": 0.745,
+    "recall_at_fpr_3pct": 0.765,
+    "recall_at_fpr_5pct": 0.816
    }
   },
   "bootstrap_diff_95ci": {
    "roc_auc": [
-    0.013,
-    0.065
+    0.018,
+    0.07
    ],
    "recall_at_fpr_2pct": [
-    0.1,
-    0.439
+    0.119,
+    0.44
    ]
   },
   "operating_point": {
-   "phishing_if_p_at_least": 0.2902,
-   "legit_if_p_below": 0.0454,
+   "phishing_if_p_at_least": 0.3181,
+   "legit_if_p_below": 0.0586,
    "legit_called_phishing": 0.021,
-   "phishing_called_phishing": 0.7857,
+   "phishing_called_phishing": 0.7449,
    "phishing_called_legit": 0.051,
-   "legit_called_legit": 0.8121,
-   "unknown_share": 0.1665,
+   "legit_called_legit": 0.839,
+   "unknown_share": 0.1466,
    "false_phishing_by_group": {
-    "legit_brand_home": 3,
+    "legit_brand_home": 6,
     "legit_github_homepage": 0,
-    "legit_hosted": 4,
+    "legit_hosted": 2,
     "legit_known_login": 0,
-    "legit_login": 6,
+    "legit_login": 5,
     "legit_v1_test": 5
    },
    "legit_by_group": {
@@ -132,10 +132,10 @@
    }
   },
   "deployed_decisions": {
-   "legit_called_phishing": 0.0373,
+   "legit_called_phishing": 0.035,
    "phishing_called_phishing": 0.5714,
-   "phishing_called_legit": 0.1122,
-   "unknown_share": 0.1518
+   "phishing_called_legit": 0.1429,
+   "unknown_share": 0.1571
   },
   "content_only": {
    "roc_auc": 0.9649,

@@ -1323,7 +1323,9 @@ FEATURE_NAMES = {
 def _load_url_model():
     if _URL_MODEL:
         return _URL_MODEL
-    v3_dir = os.path.join(ML_DIR, "models", "url", "v3")
+    v3_dir = os.path.join(ML_DIR, "models", "url", "v4")
+    if not os.path.exists(os.path.join(v3_dir, "model_portable.json")):
+        v3_dir = os.path.join(ML_DIR, "models", "url", "v3")
     v2_dir = v3_dir if os.path.exists(os.path.join(v3_dir, "model_portable.json")) else os.path.join(ML_DIR, "models", "url", "v2")
     if os.path.exists(os.path.join(v2_dir, "model_portable.json")):      # v2/v3: portable, no pickle
         if ML_DIR not in sys.path:

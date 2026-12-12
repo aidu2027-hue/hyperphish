@@ -41,3 +41,21 @@ reviewer, rules were tuned on the same pages, so rule numbers are optimistic):
 
 They separate the goal among phishing pages; they were not trained on legitimate pages, so they are shown only when the verdict is not Safe.
 When no deployed model reaches its threshold and no rule fires, intent is reported as insufficient evidence (unknown).
+
+## Update 12 Dec 2026 (b): URL model v4 (deployed, replaces v3)
+
+Why: a fresh test showed v3 was weak on unseen long-tail legitimate homepages (6.3% called phishing, only 48.6% called legit) while being perfect on the synthetic `/login` template it was trained on.
+
+Training additions (train_url_v4.py, same method as v3): 11,067 fresh phishing URLs from Phishing.Database (feed pulled 12 Dec 2026, registered domains absent from every older set, max 2 per domain) and 23,366 homepages of long-tail Tranco domains (ranks 30k-600k, fresh list of 12 Dec 2026). Thresholds are set on realistic data only (not on the synthetic templates).
+
+Independent tests (domains never seen in training, splits by registered domain; the two 3,000-URL sets were removed before training):
+
+| Test | v3 | v4 |
+|---|---|---|
+| fresh phishing, 3,000 URLs: called phishing / unknown / legit | 80.7% / 16.5% / 2.7% | **88.2% / 10.4% / 1.4%** |
+| long-tail legit homepages, 3,000 URLs: phishing / unknown / legit | 6.3% / 45.1% / 48.6% | **0.9% / 5.1% / 94.0%** |
+| hand-reviewed held-out: 64 phishing found | 55 | 57 |
+| hand-reviewed held-out: 201 legit called phishing | 9 | 10 |
+| internal test split ROC-AUC | 0.979 | 0.982 |
+
+Caveats: the long-tail legit test uses homepages (same shape as the added training data, different domains), so it is easier than arbitrary legit URLs with deep paths. The held-out legit false-phishing rate did not improve (9 vs 10 of 201, same within noise). The page stacker was retrained on v4 scores with the same data and the same quality gate: ROC-AUC 0.9709 (v3-based: 0.9729), i.e. unchanged within noise.
