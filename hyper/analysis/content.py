@@ -60,31 +60,50 @@ class BlockedTarget(Exception):
 # *.github.io, *.firebaseapp.com ... host other people's content). Checked on the FINAL host after redirects. In 63k labelled URLs
 # (30k legit / 34k phishing) 38 legit and 0 phishing pages were served from these hosts.
 OFFICIAL_IDENTITY_HOSTS = {
-    "Google": {"accounts.google.com", "mail.google.com", "www.google.com", "myaccount.google.com", "accounts.youtube.com"},
-    "Microsoft": {"login.microsoftonline.com", "login.live.com", "account.microsoft.com", "outlook.live.com", "outlook.office.com", "login.microsoft.com"},
-    "PayPal": {"www.paypal.com"},
-    "Apple": {"appleid.apple.com", "idmsa.apple.com"},
-    "Facebook": {"www.facebook.com", "m.facebook.com"},
-    "Instagram": {"www.instagram.com"},
-    "LinkedIn": {"www.linkedin.com"},
-    "GitHub": {"github.com"},
-    "Amazon": {"www.amazon.com", "www.amazon.eg", "www.amazon.co.uk"},
-    "Dropbox": {"www.dropbox.com"},
-    "Netflix": {"www.netflix.com"},
-    "Yahoo": {"login.yahoo.com"},
+    # brand: {host: path prefixes that are the brand's own sign-in / account flow (None = the whole host is the sign-in service)}
+    "Google": {"accounts.google.com": None, "mail.google.com": None, "myaccount.google.com": None, "accounts.youtube.com": None},
+    "Microsoft": {"login.microsoftonline.com": None, "login.live.com": None, "login.microsoft.com": None, "account.microsoft.com": None,
+                  "outlook.live.com": None, "outlook.office.com": None},
+    "PayPal": {"www.paypal.com": ("/signin", "/authflow", "/us/signin", "/myaccount")},
+    "Apple": {"appleid.apple.com": None, "idmsa.apple.com": None},
+    "Facebook": {"www.facebook.com": ("/login",), "m.facebook.com": ("/login",)},
+    "Instagram": {"www.instagram.com": ("/accounts/login",)},
+    "LinkedIn": {"www.linkedin.com": ("/login", "/uas/login", "/checkpoint")},
+    "GitHub": {"github.com": ("/login", "/session")},
+    "Amazon": {"www.amazon.com": ("/ap/",), "www.amazon.eg": ("/ap/",), "www.amazon.co.uk": ("/ap/",)},
+    "Dropbox": {"www.dropbox.com": ("/login",)},
+    "Netflix": {"www.netflix.com": ("/login",)},
+    "Yahoo": {"login.yahoo.com": None},
 }
 
 
 def official_identity(final_url):
-    """-> brand name if the final URL is HTTPS on one of the brand's own sign-in hosts, else None."""
+    """-> brand name if the URL is HTTPS on one of the brand's own sign-in endpoints (exact host, and path prefix where the host also serves
+    other content), else None. Never a registrable-domain match, so user-content hosts and look-alikes can't qualify."""
     u = urlparse(final_url or "")
-    if u.scheme != "https" or (u.port not in (None, 443)):
+    if u.scheme != "https" or (u.port not in (None, 443)) or u.username or u.password:
         return None
     h = (u.hostname or "").lower()
+    path = u.path or "/"
     for brand, hosts in OFFICIAL_IDENTITY_HOSTS.items():
         if h in hosts:
-            return brand
+            prefixes = hosts[h]
+            if prefixes is None or any(path.startswith(x) for x in prefixes):
+                return brand
     return None
+
+
+def trust_decision(final_url, dynamic_final_url, evidence, score):
+    """Brand name when the page may be treated as the official sign-in page: the static AND (if it ran) the post-JavaScript URL are the same
+    official endpoint, and nothing high/critical was found in code or behaviour."""
+    brand = official_identity(final_url)
+    if not brand:
+        return None
+    if dynamic_final_url and official_identity(dynamic_final_url) != brand:
+        return None
+    if any(e["severity"] in ("critical", "high") for e in evidence) or score >= 30:
+        return None
+    return brand
 
 
 def is_internal_host(host):
@@ -325,8 +344,8 @@ def analyze(url, find_domain):
         out["dynamic"] = {"status": "error", "reason": type(e).__name__}
 
     # ---- the page is served from the brand's own sign-in host and nothing in it (static or dynamic) is hostile
-    trusted = official_identity(final_url)
-    if trusted and not any(e["severity"] in ("critical", "high") for e in ev) and score < 30:
+    trusted = trust_decision(final_url, ((out.get("dynamic") or {}).get("summary") or {}).get("final_url"), ev, score)
+    if trusted:
         add("official_identity_host", "info", f"الصفحة تُخدَّم من عنوان تسجيل الدخول الرسمي لـ {trusted} (HTTPS)، "
             "ولا توجد أدلة عدائية في كودها أو سلوكها.", 0)
         out["trusted_host"] = trusted

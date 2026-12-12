@@ -111,9 +111,14 @@ class OfficialIdentity(unittest.TestCase):
         from hyper.analysis.content import official_identity as oi
         self.assertEqual(oi("https://accounts.google.com/v3/signin/identifier"), "Google")
         self.assertEqual(oi("https://login.microsoftonline.com/common/oauth2"), "Microsoft")
+        self.assertEqual(oi("https://www.paypal.com/signin?x=1"), "PayPal")
+        self.assertEqual(oi("https://github.com/login"), "GitHub")
         for bad in ("http://accounts.google.com/", "https://accounts.google.com.evil.top/", "https://evil.top/accounts.google.com",
                     "https://sites.google.com/view/x", "https://docs.google.com/forms/d/e/1", "https://user.github.io/", "https://paypal.com.evil.top/",
-                    "https://accounts.google.com:8443/", "https://google.com/", "https://login-paypal.com/"):
+                    "https://accounts.google.com:8443/", "https://google.com/", "https://login-paypal.com/",
+                    "https://accounts.google.com@evil.top/", "https://user:pw@accounts.google.com/", "https://accounts.google.com./",
+                    "https://www.google.com/amp/s/evil.top/", "https://www.paypal.com/pp/user-content/x", "https://github.com/evil/repo",
+                    "https://www.facebook.com/somepage/posts/1", "https://xn--accounts-google-9nb.com/"):
             self.assertIsNone(oi(bad), bad)
 
     def test_gauge_safe_only_without_hostile_evidence(self):
@@ -123,3 +128,16 @@ class OfficialIdentity(unittest.TestCase):
         hostile = dict(base, evidence=[{"severity": "high", "type": "external_login_form"}])
         self.assertNotEqual(content_gauge(hostile)["level"], "Safe")
         self.assertEqual(content_gauge(dict(base, page_only={"prob_phishing": 0.95, "decision": "phishing"}))["level"], "Safe")  # the model cannot judge official sign-in pages
+
+
+class TrustDecision(unittest.TestCase):
+    def test_all_conditions(self):
+        from hyper.analysis.content import trust_decision as td
+        g = "https://accounts.google.com/v3/signin/identifier"
+        self.assertEqual(td(g, g, [], 10), "Google")
+        self.assertEqual(td(g, None, [{"severity": "medium"}], 29), "Google")
+        self.assertIsNone(td(g, "https://evil.top/login", [], 0))                   # JavaScript navigated away from the official endpoint
+        self.assertIsNone(td(g, "https://login.live.com/", [], 0))                  # ... or to another brand
+        self.assertIsNone(td(g, g, [{"severity": "high"}], 10))                     # hostile evidence in code or behaviour
+        self.assertIsNone(td(g, g, [], 30))
+        self.assertIsNone(td("https://evil.top/", None, [], 0))
