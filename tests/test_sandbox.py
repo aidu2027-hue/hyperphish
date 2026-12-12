@@ -210,3 +210,49 @@ class VercelBackend(unittest.TestCase):
             vbox.analyze("http://example.com/")
         self.assertNotIn("-I", seen["cmd"])
         self.assertIn(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(vbox.__file__)))), seen["env"]["PYTHONPATH"].split(os.pathsep))
+
+
+from unittest import mock  # noqa: E402
+from hyper import config  # noqa: E402
+
+
+class VercelOidcAndBootstrap(unittest.TestCase):
+    def test_oidc_preferred_over_token_trio(self):
+        from hyper.sandbox import vbox
+        seen = {}
+
+        def fake(cmd, env=None, **kw):
+            seen["env"] = env
+            return mock.Mock(stdout=b'{"status": "ok"}\n')
+        with mock.patch.object(config, "VBOX_TOKEN", "old_other_account_token"), mock.patch.object(config, "VBOX_TEAM", "team_other"), \
+                mock.patch.object(config, "VBOX_PROJECT", "prj_other"), mock.patch.object(vbox, "_oidc", lambda: "oidc.jwt.value"), \
+                mock.patch("subprocess.run", fake), mock.patch("hyper.sandbox.egress.resolve_public", lambda *a, **k: ("93.184.216.34", "")):
+            vbox.analyze("http://example.com/")
+        self.assertEqual(seen["env"]["VERCEL_OIDC_TOKEN"], "oidc.jwt.value")
+        for k in ("VERCEL_TOKEN", "VERCEL_TEAM_ID", "VERCEL_PROJECT_ID"):
+            self.assertNotIn(k, seen["env"])            # the mismatched manual trio is never used when OIDC exists
+
+    def test_available(self):
+        from hyper.sandbox import vbox
+        with mock.patch.object(config, "VBOX_TOKEN", ""), mock.patch.object(vbox, "_oidc", lambda: ""):
+            self.assertFalse(vbox.available())
+        with mock.patch.object(vbox, "_oidc", lambda: "x"):
+            self.assertTrue(vbox.available())
+
+    def test_bundle_has_code_and_valid_scripts_but_no_secrets(self):
+        import importlib.util, io, subprocess, tarfile, tempfile
+        spec = importlib.util.spec_from_file_location("vj", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hyper", "sandbox", "vbox_job.py"))
+        vj = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(vj)
+        with tarfile.open(fileobj=io.BytesIO(vj.bundle()), mode="r:gz") as t:
+            names = set(t.getnames())
+            self.assertTrue({"hyper/sandbox/cli.py", "hyper/sandbox/runner.py", "hyper/sandbox/egress.py", "hyper/sandbox/worker.py", "setup.sh", "run.sh"} <= names)
+            self.assertNotIn("hyper/sandbox/vbox.py", names)       # the app-side client (credentials handling) never goes into the VM
+            for n in names:
+                body = t.extractfile(n).read().decode() if t.getmember(n).isfile() else ""
+                for bad in ("VERCEL_TOKEN", "OIDC", "HYPER_VBOX"):
+                    self.assertNotIn(bad, body, n)
+        for name, script in (("setup", vj.SETUP_SH), ("run", vj.RUN_SH)):
+            with tempfile.NamedTemporaryFile("w", suffix=".sh") as f:
+                f.write(script); f.flush()
+                self.assertEqual(subprocess.run(["bash", "-n", f.name]).returncode, 0, name)

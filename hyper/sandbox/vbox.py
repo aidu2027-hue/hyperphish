@@ -9,12 +9,29 @@ from .. import config
 from . import egress
 
 
+def _oidc():
+    """The site's own Vercel OIDC token (the runtime puts it in a request header). It authorises sandboxes in the SAME project/team the site
+    runs in, so no token has to be created, copied or kept anywhere."""
+    try:
+        from flask import request
+        return request.headers.get("x-vercel-oidc-token") or ""
+    except Exception:
+        return os.environ.get("VERCEL_OIDC_TOKEN", "")
+
+
+def available():
+    return bool(_oidc() or (config.VBOX_TOKEN and config.VBOX_TEAM and config.VBOX_PROJECT))
+
+
 def analyze(url, timeout=75):
     ok, why = egress.check_url(url)                          # refuse private / metadata targets before spending a sandbox
     if not ok:
         return {"status": "refused", "reason": why}
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "VERCEL_TOKEN": config.VBOX_TOKEN, "VERCEL_TEAM_ID": config.VBOX_TEAM,
-           "VERCEL_PROJECT_ID": config.VBOX_PROJECT, "HYPER_VBOX_NAME": config.VBOX_NAME, "HOME": "/tmp",
+    oidc = _oidc()
+    # OIDC first (same account as the site by construction); the manual token trio is only a fallback for non-Vercel hosts
+    cred = {"VERCEL_OIDC_TOKEN": oidc} if oidc else {"VERCEL_TOKEN": config.VBOX_TOKEN, "VERCEL_TEAM_ID": config.VBOX_TEAM,
+                                                    "VERCEL_PROJECT_ID": config.VBOX_PROJECT}
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), **cred, "HYPER_VBOX_NAME": config.VBOX_NAME, "HOME": "/tmp",
            # Vercel's Python runtime keeps the installed packages in directories it adds to sys.path itself (not site-packages),
            # so the child must be handed the same import path; `-I` (which drops PYTHONPATH) was the cause of ModuleNotFoundError.
            "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)}
