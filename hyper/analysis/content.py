@@ -312,10 +312,15 @@ def analyze(url, find_domain):
             md = content_model.predict_v3({k: fd[k] for k in page_features.FEATURES if k in fd})
             if md:
                 out["dynamic"]["rendered_prob_phishing"] = md["prob_phishing"]
-                if isinstance(out.get("model"), dict) and md["prob_phishing"] > out["model"].get("prob_phishing", 0):
+                # The models were trained on static HTML. A rendered DOM of a JS-heavy but legitimate sign-in page (Gmail: 23 scripts) scores far
+                # higher than its static HTML, so a rendered score may NOT raise the verdict probability on its own. It replaces the static
+                # score only when the static HTML is an empty JavaScript shell (nothing to judge); otherwise it is shown, and the dynamic
+                # BEHAVIOUR evidence (new password field, redirects, popups, hidden iframes, downloads) is what moves the verdict.
+                if isinstance(out.get("model"), dict) and f.get("js_shell"):
                     out["model"]["static_prob_phishing"] = out["model"].get("prob_phishing")
                     out["model"]["prob_phishing"] = md["prob_phishing"]
                     out["model"]["scored_on"] = "rendered_dom"
+                    out["page_feats_v2"] = {k: fd[k] for k in page_features.FEATURES if k in fd}
     except Exception as e:
         out["dynamic"] = {"status": "error", "reason": type(e).__name__}
 

@@ -61,11 +61,12 @@
 {% if dy.status == 'ok' %}{% set sm = dy.summary %}
 <div class="row small"><span>الصفحة بعد التنفيذ</span><b class="end mono">{{ sm.final_url }}</b></div>
 <div class="row small"><span>حقول كلمة المرور: HTML الأصلي ← بعد التنفيذ</span><b class="end">{{ f.get('password_fields', 0) }} ← {{ sm.dom.pw }}</b></div>
-<div class="row small"><span>احتمال التصيد: ثابت ← بعد التنفيذ</span><b class="end">{% if m.static_prob_phishing is defined %}{{ m.static_prob_phishing|pct }}{% else %}{{ m.prob_phishing|pct }}{% endif %} ← {{ dy.rendered_prob_phishing|pct }}</b></div>
+<div class="row small"><span>درجة النموذج الخام (قبل المعايرة): ثابت ← بعد التنفيذ</span><b class="end">{% if m.static_prob_phishing is defined %}{{ m.static_prob_phishing|pct }}{% else %}{{ m.prob_phishing|pct }}{% endif %} ← {{ dy.rendered_prob_phishing|pct }}</b></div>
 <div class="row small"><span>طلبات الشبكة / مواقع خارجية</span><b class="end">{{ sm.requests }} / {{ sm.external_hosts }}</b></div>
 <div class="row small"><span>نوافذ تنبيه / نوافذ منبثقة / تنزيلات</span><b class="end">{{ sm.dialogs }} / {{ sm.popups }} / {{ sm.downloads }}</b></div>
 <div class="row small"><span>اتصالات داخلية/خاصة تم منعها</span><b class="end">{{ sm.blocked_connections }}</b></div>
 {% if sm.redirects %}<div class="small muted">تحويلات: {% for r in sm.redirects %}{{ r.status }} ← {{ r.to }}{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
+<p class="small muted">الدرجة الخام تأتي من نموذج المحتوى قبل المعايرة وتعلو عادةً في صفحات الدخول والصفحات الثقيلة بالسكربتات (حتى الشرعية منها)؛ الحكم النهائي يعتمد على الدرجة المُعايَرة وأدلة السلوك أعلاه، ولا تُرفع به الدرجة المعروضة إلا إذا كان HTML الأصلي قشرة JavaScript فارغة.</p>
 {% else %}<p class="small muted">لم يُنفَّذ التحليل الديناميكي لهذه الصفحة: {{ dy.reason or dy.status }}. لا تُعرض أي نتيجة ديناميكية لأنها لم تُشغَّل فعلًا.</p>{% endif %}</div>{% endif %}
 {% if c.get('html_indicators') %}<div class="card"><h3>{{ icon('target') }}مؤشرات تحليل HTML (قراءة ثابتة، لا يُنفَّذ أي كود)</h3>{% for x in c.html_indicators %}<div class="row small"><span>{{ x.text }}</span><span class="end mono" style="color:{{ 'var(--bad)' if x.severity == 'high' else 'var(--warn, #c90)' if x.severity == 'medium' else 'inherit' }}">{{ {'high':'عالٍ','medium':'متوسط','low':'منخفض'}[x.severity] }}</span></div>{% endfor %}</div>{% endif %}
 {% if po and po.top_contributions or m.shap %}

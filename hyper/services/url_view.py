@@ -116,7 +116,7 @@ def content_gauge(c):
     dec = po["decision"] if po else None
     crit = any(e.get("severity") == "critical" for e in c.get("evidence") or [])
     high = any(e.get("severity") in ("critical", "high") for e in c.get("evidence") or [])
-    if c.get("trusted_host") and not high and rules < 30 and dec != "phishing":
+    if c.get("trusted_host") and not high and rules < 30:
         level = "Safe"                      # served from the brand's own HTTPS sign-in host, nothing hostile in code or behaviour
     elif crit or rules >= 60 or dec == "phishing":
         level = "Dangerous" if (crit or rules >= 60 or (prob or 0) >= 0.7) else "Suspicious"

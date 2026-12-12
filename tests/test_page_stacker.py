@@ -122,4 +122,4 @@ class OfficialIdentity(unittest.TestCase):
         self.assertEqual(content_gauge(base)["level"], "Safe")
         hostile = dict(base, evidence=[{"severity": "high", "type": "external_login_form"}])
         self.assertNotEqual(content_gauge(hostile)["level"], "Safe")
-        self.assertNotEqual(content_gauge(dict(base, page_only={"prob_phishing": 0.95, "decision": "phishing"}))["level"], "Safe")
+        self.assertEqual(content_gauge(dict(base, page_only={"prob_phishing": 0.95, "decision": "phishing"}))["level"], "Safe")  # the model cannot judge official sign-in pages
