@@ -189,3 +189,148 @@ def extract(soup, html, page_url, reg_of):
     f["info"] = {"title": title[:200], "brands_not_owned": sorted(set(title_mis + text_mis))[:5],
                  "top_external_domain": top_ext, "page_reg": page_reg}
     return f
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Static HTML analysis, extra indicators (v3). Still NO code is executed: everything is read from the markup/text.
+# `extract_static` = v2 features + EXTRA_FEATURES + a readable list of findings ("indicators") for the report.
+# The deployed models use FEATURES only; models trained on the larger data set use FEATURES + EXTRA_FEATURES.
+# ---------------------------------------------------------------------------------------------------------------
+EXTRA_FEATURES = [
+    "n_user_fields", "pw_form_has_user_field", "n_login_forms", "form_hidden_ratio", "form_onsubmit_js",
+    "js_eval_atob", "js_fromcharcode", "js_long_blob", "js_hex_escapes_log", "js_document_write",
+    "js_location_external", "js_window_open", "js_keylog_events", "js_xhr_post_external",
+    "iframe_hidden", "iframe_srcdoc", "meta_refresh_external", "noscript_redirect", "base_href_external",
+    "js_links", "n_ext_hosts_log", "ext_script_ip_or_paste", "ext_css_external_ratio", "ext_cdn_only_page",
+    "text_to_html_ratio", "title_login_words", "has_login_text_no_form", "n_buttons_submit", "has_file_input",
+    "link_anchor_text_mismatch",
+]
+_PASTE_HOSTS = ("pastebin.", "githubusercontent.", "gist.", "ngrok", "000webhost", "glitch.me", "workers.dev",
+                "web.app", "firebaseapp", "herokuapp", "repl.co", "netlify.app", "pages.dev", "blogspot.")
+_IP_HOST = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
+_LOGIN_TXT = re.compile(r"(sign in|log in|login|password|كلمة المرور|تسجيل الدخول|verify your|confirm your)", re.I)
+_USER_NAMES = re.compile(r"(user|email|e-mail|login|phone|mobile|account|name|id|tel|mail|identifier)", re.I)
+
+
+def extract_static(soup, html, page_url, reg_of):
+    """v2 features + EXTRA_FEATURES (+ 'indicators': list of (severity, text) for the report). No JavaScript is run."""
+    f = extract(soup, html, page_url, reg_of)
+    low = html.lower()
+    page_reg = reg_of((urlparse(page_url).hostname or "").lower())
+
+    def host(u):
+        try:
+            return (urlparse(urljoin(page_url, u)).hostname or "").lower()
+        except ValueError:
+            return ""
+
+    def is_ext(u):
+        h = host(u)
+        return bool(h) and reg_of(h) != page_reg
+
+    forms = soup.find_all("form")
+    inputs = soup.find_all("input")
+    visible = [i for i in inputs if (i.get("type") or "text").lower() not in ("hidden", "submit", "button", "image", "reset", "checkbox", "radio")]
+    user_fields = [i for i in visible if (i.get("type") or "text").lower() in ("text", "email", "tel") or
+                   _USER_NAMES.search(" ".join([i.get("name") or "", i.get("id") or "", i.get("placeholder") or "", i.get("autocomplete") or ""]))]
+    user_fields = [i for i in user_fields if (i.get("type") or "text").lower() != "password"]
+    pw_forms = [fm for fm in forms if fm.find("input", {"type": "password"})]
+    login_forms = [fm for fm in pw_forms if any((i.get("type") or "text").lower() in ("text", "email", "tel") for i in fm.find_all("input"))]
+    hid = sum(1 for i in inputs if (i.get("type") or "").lower() == "hidden")
+    scripts = soup.find_all("script")
+    inline = "\n".join(s.string or s.get_text() or "" for s in scripts if not s.get("src"))
+    il = inline.lower()
+    src = [s.get("src") for s in scripts if s.get("src")]
+    sc_hosts = [host(s) for s in src]
+    iframes = soup.find_all("iframe")
+
+    def hidden_iframe(fr):
+        st = (fr.get("style") or "").replace(" ", "").lower()
+        return (fr.get("width") in ("0", "1") or fr.get("height") in ("0", "1") or "display:none" in st or "visibility:hidden" in st
+                or "width:0" in st or "height:0" in st or fr.get("hidden") is not None)
+
+    mr = soup.find("meta", attrs={"http-equiv": re.compile("refresh", re.I)})
+    mr_ext = 0
+    if mr and mr.get("content"):
+        m = re.search(r"url\s*=\s*['\"]?([^'\";]+)", mr["content"], re.I)
+        mr_ext = int(bool(m and is_ext(m.group(1).strip())))
+    nos = " ".join(n.decode() for n in soup.find_all("noscript")).lower()
+    base = soup.find("base", href=True)
+    css = [l.get("href") for l in soup.find_all("link", rel="stylesheet") if l.get("href")]
+    ext_hosts = {host(u) for u in src + css if u and host(u) and is_ext(u)}
+    loc_ext = 0
+    for m in re.finditer(r"(?:window\.|document\.|top\.)?location(?:\.href)?\s*=\s*['\"]([^'\"]+)['\"]", inline):
+        if m.group(1).startswith(("http", "//")) and is_ext(m.group(1)):
+            loc_ext = 1
+            break
+    xhr = int(bool(re.search(r"(fetch\(|xmlhttprequest|\$\.post\(|\$\.ajax\()", il)) and bool(re.search(r"https?://[^'\"\s]+", inline)) and
+              any(is_ext(u) for u in re.findall(r"https?://[^'\"\s)]+", inline)[:30]))
+    blobs = [len(b) for b in re.findall(r"[A-Za-z0-9+/=]{400,}", inline)]
+    hex_esc = len(re.findall(r"\\x[0-9a-f]{2}|\\u[0-9a-f]{4}", il))
+    anchors = soup.find_all("a", href=True)
+    mism = 0
+    for a in anchors[:300]:
+        t = a.get_text(" ", strip=True).lower()
+        m = re.search(r"((?:[a-z0-9-]+\.)+[a-z]{2,})", t)
+        if m and "." in m.group(1) and a["href"].startswith("http"):
+            hh = host(a["href"])
+            if hh and reg_of(m.group(1)) != reg_of(hh):
+                mism += 1
+    text = soup.get_text(" ", strip=True)
+    title = (soup.title.string or "") if soup.title and soup.title.string else ""
+    jslinks = sum(1 for a in anchors if a["href"].strip().lower().startswith("javascript:"))
+    all_cdn = bool(sc_hosts) and all(("cdn" in h or "googleapis" in h or "gstatic" in h or "jsdelivr" in h or "cloudflare" in h or "unpkg" in h or not h or reg_of(h) == page_reg) for h in sc_hosts)
+
+    ex = {
+        "n_user_fields": min(len(user_fields), 10), "pw_form_has_user_field": int(bool(login_forms)),
+        "n_login_forms": min(len(login_forms), 5),
+        "form_hidden_ratio": round(hid / len(inputs), 4) if inputs else 0.0,
+        "form_onsubmit_js": sum(1 for fm in forms if fm.get("onsubmit")),
+        "js_eval_atob": int("eval(" in il and ("atob(" in il or "unescape(" in il)),
+        "js_fromcharcode": min(il.count("fromcharcode"), 20), "js_long_blob": min(len(blobs), 10),
+        "js_hex_escapes_log": _log(hex_esc), "js_document_write": min(il.count("document.write"), 20),
+        "js_location_external": loc_ext, "js_window_open": min(il.count("window.open"), 10),
+        "js_keylog_events": int(bool(re.search(r"addeventlistener\(\s*['\"](keydown|keypress|keyup)['\"]", il)) and "password" in low),
+        "js_xhr_post_external": xhr,
+        "iframe_hidden": sum(1 for fr in iframes if hidden_iframe(fr)), "iframe_srcdoc": sum(1 for fr in iframes if fr.get("srcdoc")),
+        "meta_refresh_external": mr_ext, "noscript_redirect": int("refresh" in nos or "location" in nos),
+        "base_href_external": int(bool(base and is_ext(base["href"]))), "js_links": min(jslinks, 50),
+        "n_ext_hosts_log": _log(len(ext_hosts)),
+        "ext_script_ip_or_paste": int(any(_IP_HOST.match(h) or any(p in h for p in _PASTE_HOSTS) for h in sc_hosts if h and h != page_reg)),
+        "ext_css_external_ratio": round(sum(1 for u in css if is_ext(u)) / len(css), 4) if css else 0.0,
+        "ext_cdn_only_page": int(all_cdn),
+        "text_to_html_ratio": round(min(len(text) / max(len(html), 1), 1.0), 4),
+        "title_login_words": int(bool(_LOGIN_TXT.search(title))),
+        "has_login_text_no_form": int(bool(_LOGIN_TXT.search(text[:5000])) and not forms),
+        "n_buttons_submit": min(len(soup.find_all("button")) + sum(1 for i in inputs if (i.get("type") or "").lower() == "submit"), 20),
+        "has_file_input": int(any((i.get("type") or "").lower() == "file" for i in inputs)),
+        "link_anchor_text_mismatch": min(mism, 20),
+    }
+    f.update(ex)
+    ind = []
+    if f["form_external"] and f["n_password"]:
+        ind.append(("high", "نموذج كلمة المرور يرسل البيانات إلى دومين آخر"))
+    if f["form_action_mailto"]:
+        ind.append(("high", "النموذج يرسل البيانات عبر البريد (mailto)"))
+    if ex["js_keylog_events"]:
+        ind.append(("high", "سكربت يراقب ضغطات المفاتيح في صفحة فيها كلمة مرور"))
+    if f["telegram_or_discord_api"]:
+        ind.append(("high", "الصفحة ترسل إلى Telegram/Discord API (نمط معروف لسرقة البيانات)"))
+    if ex["js_eval_atob"] or ex["js_long_blob"]:
+        ind.append(("medium", "جافاسكريبت مشفّر/مُخفى (eval + atob أو كتلة Base64 طويلة)"))
+    if ex["iframe_hidden"]:
+        ind.append(("medium", f"{ex['iframe_hidden']} iframe مخفي"))
+    if ex["meta_refresh_external"] or ex["js_location_external"]:
+        ind.append(("medium", "تحويل تلقائي إلى موقع خارجي"))
+    if ex["ext_script_ip_or_paste"]:
+        ind.append(("medium", "سكربت محمّل من IP مباشر أو خدمة استضافة مؤقتة"))
+    if ex["link_anchor_text_mismatch"]:
+        ind.append(("medium", f"{ex['link_anchor_text_mismatch']} رابط نصه يوحي بدومين مختلف عن وجهته"))
+    if ex["base_href_external"]:
+        ind.append(("medium", "وسم base يغيّر جميع الروابط النسبية إلى دومين خارجي"))
+    if f["disable_rightclick"]:
+        ind.append(("low", "منع النقر الأيمن"))
+    if ex["has_file_input"]:
+        ind.append(("low", "حقل رفع ملف"))
+    f["indicators"] = ind
+    return f

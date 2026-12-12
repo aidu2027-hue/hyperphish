@@ -186,6 +186,74 @@ def predict(feats):
             "shap": [s for s in sh if abs(s["shap"]) >= 0.01][:8], "features": feats}
 
 
+# ------------------------------------------------------------------ content v3 (page features v2, trained on old + new data)
+V3_DIR = os.path.join(config.ROOT, "ml", "models", "content", "v3")
+_V3 = {}
+
+
+def _v3():
+    if "m" not in _V3:
+        try:
+            with open(os.path.join(V3_DIR, "model.json"), encoding="utf-8") as f:
+                m = json.load(f)
+            with open(os.path.join(V3_DIR, "metadata.json"), encoding="utf-8") as f:
+                m["meta"] = json.load(f)
+            m["np"] = [{k: np.array(t[k]) for k in t} for t in m["trees"]]
+            _V3["m"] = m
+        except Exception:
+            _V3["m"] = None
+    return _V3["m"]
+
+
+def v3_available():
+    return bool(_v3())
+
+
+def _raw3(X):
+    m = _v3()
+    raw = np.full(len(X), m["baseline"])
+    for t in m["np"]:
+        node = np.zeros(len(X), dtype=int)
+        for _ in range(64):
+            leaf = t["is_leaf"][node].astype(bool)
+            if leaf.all():
+                break
+            v = X[np.arange(len(X)), t["feature_idx"][node]]
+            left = np.where(np.isnan(v), t["missing_go_to_left"][node].astype(bool), v <= t["num_threshold"][node])
+            node = np.where(leaf, node, np.where(left, t["left"][node], t["right"][node]))
+        raw += t["value"][node]
+    return raw
+
+
+def predict_v3(feats_v2, n_perm=48, seed=0):
+    """Page-content score from the 49 static page features (no URL information). Returns None if unavailable/incomplete."""
+    m = _v3()
+    if not m:
+        return None
+    names = m["features"]
+    try:
+        x = np.array([float(feats_v2[n]) for n in names])
+    except Exception:
+        return None
+    p = float(1 / (1 + np.exp(-_raw3(x[None, :])[0])))
+    bg = np.array([m["meta"]["background_mean"][f] for f in names])
+    rng = np.random.RandomState(seed)
+    rows, orders = [], []
+    for _ in range(n_perm):
+        order = rng.permutation(len(names)); cur = bg.copy(); rows.append(cur.copy())
+        for j in order:
+            cur[j] = x[j]; rows.append(cur.copy())
+        orders.append(order)
+    vals = _raw3(np.array(rows)); phi = np.zeros(len(names)); k = 0
+    for order in orders:
+        phi[order] += np.diff(vals[k:k + len(names) + 1]); k += len(names) + 1
+    phi /= n_perm
+    sh = sorted(({"feature": f, "name": NAMES_AR.get(f, f), "value": float(x[i]), "shap": round(float(phi[i]), 3)} for i, f in enumerate(names)),
+                key=lambda r: -abs(r["shap"]))
+    return {"prob_phishing": round(p, 4), "model_version": m["meta"]["model_version"].replace("-candidate", ""),
+            "shap": [s for s in sh if abs(s["shap"]) >= 0.01][:8], "features": {k: float(v) for k, v in zip(names, x)}}
+
+
 def _logit(p):
     p = min(max(p, 1e-4), 1 - 1e-4)
     return float(np.log(p / (1 - p)))

@@ -212,10 +212,18 @@ def analyze(url, find_domain):
             out["model"] = content_model.predict(feats)
             if info:
                 f["page_info"] = info
-            if content_model.stack_available():
+            if content_model.stack_available() or content_model.v3_available():
                 from . import page_features
-                v2 = page_features.extract(soup, html, final_url, lambda h: _reg(h, find_domain))
+                v2 = page_features.extract_static(soup, html, final_url, lambda h: _reg(h, find_domain))
                 out["page_feats_v2"] = {k: v2[k] for k in page_features.FEATURES if k in v2}
+                out["html_indicators"] = [{"severity": s, "text": t} for s, t in v2.get("indicators", [])]
+                out["html_extra"] = {k: v2[k] for k in page_features.EXTRA_FEATURES if k in v2}
+                if content_model.v3_available():            # content-v3 (old + new data) replaces content-v1's score
+                    m3 = content_model.predict_v3(out["page_feats_v2"])
+                    if m3:
+                        if isinstance(out.get("model"), dict) and "prob_phishing" in out["model"]:
+                            m3["v1_prob_phishing"] = out["model"]["prob_phishing"]
+                        out["model"] = m3
     except Exception as e:  # the rule evidence still works without the model
         out["model"] = {"error": type(e).__name__}
 

@@ -49,7 +49,10 @@ def load(path, labels_path=None):
 
 def matrix(rows):
     names = CM._load()["model_robust"]["features"]
-    pc = CM.proba(np.array([[r["features_v1"][n] for n in names] for r in rows], float))
+    if CM.v3_available():       # content-v3 (trained on old + new data, never on these pages) is the content score
+        pc = np.array([CM.predict_v3(r["features"], n_perm=1)["prob_phishing"] for r in rows])
+    else:
+        pc = CM.proba(np.array([[r["features_v1"][n] for n in names] for r in rows], float))
     pu = np.array([(predict_url(r["url"]).get("prob_phishing") or 0.0) for r in rows])
     v2 = np.array([[float(r["features"].get(k, 0) or 0) for k in PF.FEATURES] for r in rows])
     return pu, pc, v2

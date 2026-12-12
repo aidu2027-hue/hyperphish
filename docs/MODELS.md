@@ -59,3 +59,19 @@ Independent tests (domains never seen in training, splits by registered domain; 
 | internal test split ROC-AUC | 0.979 | 0.982 |
 
 Caveats: the long-tail legit test uses homepages (same shape as the added training data, different domains), so it is easier than arbitrary legit URLs with deep paths. The held-out legit false-phishing rate did not improve (9 vs 10 of 201, same within noise). The page stacker was retrained on v4 scores with the same data and the same quality gate: ROC-AUC 0.9709 (v3-based: 0.9729), i.e. unchanged within noise.
+
+## Update 12 Dec 2026 (c): content-v3 (page content model), static HTML analysis
+
+Data (old + new, features only, raw HTML not kept): old pages.jsonl 4,340 (1,135+1,071+366+... legit, 99 phishing) + **HuggingFace `nyuuzyou/phishing-snapshots`** (CC0, 136k phishing/malware snapshots Jul-Aug 2024; 22,522 domains, 1 page per domain) + **Common Crawl CC-MAIN-2026-17** legit pages from 3 WARC files (9,664 pages; only registered domains in the Tranco top 200k and in none of our phishing sources, max 3 per domain).
+Cleaning: HF pages kept only with positive evidence of credential capture or kit behaviour (password/login form, external form action, brand mismatch, obfuscation, hidden iframe, redirect...) -> 15,895 of 22,522; near-duplicate kits capped at 15 pages each -> 14,503; blank/parked legit pages removed; exact duplicate feature vectors removed; any domain with both labels removed; all domains of the independent test set removed. Pool: 22,701 pages (11,929 legit / 10,772 phishing). Time-dependent features (`copyright_year`, `has_copyright`) are NOT used (snapshots are from 2024, legit pages from 2026).
+Independent test: `pages_round2.jsonl` (955 pages fetched by us in Dec 2026, 98 phishing, 649 domains) - never in the training pool.
+
+| Independent test (955 pages) | content-v1 (before) | content-v3 (now) |
+|---|---|---|
+| content score alone, ROC-AUC | 0.859 | **0.927** |
+| page stacker (URL v4 + content + 51 features), domain-grouped 5x5 CV, ROC-AUC | 0.971 | **0.983** |
+| stacker recall at 2% false positives | 74.5% | **80.6%** |
+| stacker recall at 5% false positives | 81.6% | **88.8%** |
+
+Caveats: pool CV (0.974) is inflated by source differences (HF phishing vs Common Crawl legit), so only the round-2 numbers count; the 955 pages are also what the stacker's weights/thresholds are fitted on (cross-validated by domain), while content-v3 itself never saw them. Phishing pages without any form/credential signal are excluded from training by design, so the model targets credential-harvesting pages. Label certainty for HF pages = feed membership + page-content evidence (no per-page human review).
+Static HTML analysis (`page_features.extract_static`): 30 extra indicators (login-form structure, hidden iframes, obfuscated JS, external redirects, anchor-text mismatch...) shown in the report; no code is executed. The models use only the 49 features available for old data too.
