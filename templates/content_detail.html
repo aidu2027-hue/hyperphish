@@ -10,7 +10,7 @@
 <div class="actions"><a class="btn ghost" href="{{ url_for('pages.url_detail', scan_id=s.id) }}">{{ icon('link') }}تحليل الرابط</a></div></div>
 {{ levelbar(G.level) }}
 <h3 class="mt">{{ icon('code') }}الصفحة المفحوصة</h3>
-<p class="small muted">هذه النتيجة تخص <b>محتوى الصفحة فقط</b> (HTML والنماذج والسكربتات والنص). لا تستخدم اسم الدومين ولا نتيجة تحليل الرابط. <a href="{{ url_for('pages.scan_detail', scan_id=s.id) }}">عرض التحليل الكامل متعدد الطبقات</a> · <a href="{{ url_for('pages.content') }}">تحليل صفحة أخرى</a></p></div>
+<p class="small muted">هذه النتيجة تخص <b>محتوى الصفحة فقط</b> (HTML والنماذج والسكربتات والنص). لا تستخدم نتيجة تحليل الرابط، والاستثناء الوحيد: التحقق من أن الصفحة تُخدَّم من عنوان تسجيل دخول رسمي لعلامة معروفة (قائمة قصيرة محددة بالمضيف الكامل). <a href="{{ url_for('pages.scan_detail', scan_id=s.id) }}">عرض التحليل الكامل متعدد الطبقات</a> · <a href="{{ url_for('pages.content') }}">تحليل صفحة أخرى</a></p></div>
 
 {% if c.status != 'ok' %}
 <div class="card mt"><h3>{{ icon('alert') }}لا يمكن تحليل المحتوى</h3>
@@ -57,7 +57,7 @@
 {% for e in c.evidence %}<tr><td><span class="badge sev-{{ e.severity|capitalize }}">{{ e.severity|ar }}</span></td><td class="mono small">{{ e.type }}</td><td>{{ e.description }}</td></tr>{% endfor %}</table></div>
 {% else %}<p class="muted">لم تُرصد مؤشرات مشبوهة في الصفحة (نماذج خارجية، تسريب بيانات، iframe مخفي، JavaScript مموّه، انتحال علامة…).</p>{% endif %}</div>
 
-{% set dy = c.get('dynamic') %}{% if dy %}<div class="card"><h3>{{ icon('eye') }}التحليل الديناميكي (تشغيل JavaScript في متصفح معزول) {% if dy.status == 'ok' %}<span class="badge">{{ 'خادم Sandbox منفصل' if dy.where == 'remote' else 'محلي معزول' }}</span>{% endif %}</h3>
+{% set dy = c.get('dynamic') %}{% if dy %}<div class="card"><h3>{{ icon('eye') }}التحليل الديناميكي (تشغيل JavaScript في متصفح معزول) {% if dy.status == 'ok' %}<span class="badge">{{ 'Vercel Sandbox (microVM منفصل)' if dy.where == 'vercel-sandbox' else 'خادم Sandbox منفصل' if dy.where == 'remote' else 'محلي معزول' }}</span>{% endif %}</h3>
 {% if dy.status == 'ok' %}{% set sm = dy.summary %}
 <div class="row small"><span>الصفحة بعد التنفيذ</span><b class="end mono">{{ sm.final_url }}</b></div>
 <div class="row small"><span>حقول كلمة المرور: HTML الأصلي ← بعد التنفيذ</span><b class="end">{{ f.get('password_fields', 0) }} ← {{ sm.dom.pw }}</b></div>

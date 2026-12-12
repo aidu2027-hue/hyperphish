@@ -104,3 +104,22 @@ class StaticHtmlAndV3(unittest.TestCase):
                    "https://bakery.example.com/")
         self.assertEqual(bad["model_version"], "content-v3.0")
         self.assertGreater(bad["prob_phishing"], ok["prob_phishing"])
+
+
+class OfficialIdentity(unittest.TestCase):
+    def test_hosts(self):
+        from hyper.analysis.content import official_identity as oi
+        self.assertEqual(oi("https://accounts.google.com/v3/signin/identifier"), "Google")
+        self.assertEqual(oi("https://login.microsoftonline.com/common/oauth2"), "Microsoft")
+        for bad in ("http://accounts.google.com/", "https://accounts.google.com.evil.top/", "https://evil.top/accounts.google.com",
+                    "https://sites.google.com/view/x", "https://docs.google.com/forms/d/e/1", "https://user.github.io/", "https://paypal.com.evil.top/",
+                    "https://accounts.google.com:8443/", "https://google.com/", "https://login-paypal.com/"):
+            self.assertIsNone(oi(bad), bad)
+
+    def test_gauge_safe_only_without_hostile_evidence(self):
+        from hyper.services.url_view import content_gauge
+        base = {"status": "ok", "score": 10, "trusted_host": "Google", "page_only": {"prob_phishing": 0.377, "decision": "unknown"}, "evidence": []}
+        self.assertEqual(content_gauge(base)["level"], "Safe")
+        hostile = dict(base, evidence=[{"severity": "high", "type": "external_login_form"}])
+        self.assertNotEqual(content_gauge(hostile)["level"], "Safe")
+        self.assertNotEqual(content_gauge(dict(base, page_only={"prob_phishing": 0.95, "decision": "phishing"}))["level"], "Safe")

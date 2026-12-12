@@ -5,6 +5,17 @@ from urllib.parse import urlparse
 from .. import config
 
 
+def _friendly(reason):
+    """Plain-Arabic cause for the commonest failures of the Sandbox backend (the raw text stays in brackets)."""
+    if "http 403" in reason or "http 401" in reason:
+        return "رفضت Vercel صلاحية الـ Token (" + reason + "): الـ Token يجب أن يكون من الحساب الذي يملك فريق الـ Sandbox."
+    if "ModuleNotFoundError" in reason:
+        return "مكتبة Vercel Sandbox غير مثبتة في بيئة الموقع (" + reason + ")."
+    if "timed out" in reason:
+        return "انتهت مهلة الـ Sandbox قبل اكتمال الفحص."
+    return reason
+
+
 def run(url, static_pw, reg_of):
     """-> dict {status, reason?, evidence:[(kind, severity, text, points)], summary:{...}, rendered_feats?}"""
     if config.SANDBOX_URL and config.SANDBOX_TOKEN:            # separate worker host: untrusted pages never run on the app server
@@ -25,7 +36,7 @@ def run(url, static_pw, reg_of):
     else:
         return {"status": "skipped", "reason": "لم يُربط خادم Sandbox منفصل بهذه النسخة بعد (الاستضافة الحالية لا تشغّل متصفحًا معزولًا)."}
     if r.get("status") != "ok":
-        return {"status": r.get("status", "error"), "reason": r.get("reason") or "", "evidence": []}
+        return {"status": r.get("status", "error"), "reason": _friendly(r.get("reason") or ""), "evidence": []}
     ev = []
     ds = r.get("dom_stats") or {}
     req_host = reg_of((urlparse(url).hostname or "").lower())

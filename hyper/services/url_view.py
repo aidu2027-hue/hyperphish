@@ -115,7 +115,10 @@ def content_gauge(c):
     prob = po["prob_phishing"] if po else (c.get("model") or {}).get("prob_phishing")
     dec = po["decision"] if po else None
     crit = any(e.get("severity") == "critical" for e in c.get("evidence") or [])
-    if crit or rules >= 60 or dec == "phishing":
+    high = any(e.get("severity") in ("critical", "high") for e in c.get("evidence") or [])
+    if c.get("trusted_host") and not high and rules < 30 and dec != "phishing":
+        level = "Safe"                      # served from the brand's own HTTPS sign-in host, nothing hostile in code or behaviour
+    elif crit or rules >= 60 or dec == "phishing":
         level = "Dangerous" if (crit or rules >= 60 or (prob or 0) >= 0.7) else "Suspicious"
     elif rules >= 30 or (dec is None and (prob or 0) >= 0.5):
         level = "Suspicious"
@@ -125,6 +128,9 @@ def content_gauge(c):
         level = "Unknown"
     sc = gauge_score(level, prob, rules)
     note = score_note(level, sc, prob)
+    if c.get("trusted_host") and level == "Safe":
+        note = (f"الحكم «آمن» مبني على أن الصفحة تُخدَّم من عنوان تسجيل الدخول الرسمي لـ {c['trusted_host']} عبر HTTPS مع غياب أي دليل عدائي. "
+                f"احتمال النموذج الخام ({round((prob or 0) * 100)}%) يعكس أن صفحات الدخول تشبه صفحات التصيد في بنيتها ولا يعني خطرًا هنا.")
     shell = bool((c.get("facts") or {}).get("js_shell"))
     dyn_ok = (c.get("dynamic") or {}).get("status") == "ok"
     if shell and level == "Unknown" and not dyn_ok:
