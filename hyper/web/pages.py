@@ -153,7 +153,18 @@ def collect(action):
     if not hmac.compare_digest(hashlib.sha256(request.args.get("k", "").encode()).hexdigest(), _COLLECT_KEY_SHA256):
         abort(404)
     from ..sandbox import vbox
-    return vbox.collect(action, request.args.get("a", 0, type=int), request.args.get("b", 40, type=int))
+    res = vbox.collect(action, request.args.get("a", 0, type=int), request.args.get("b", 40, type=int))
+    if action == "results" and request.args.get("fmt") == "score" and res.get("status") == "ok":     # compact: scores only, computed here
+        from ..analysis import content_model
+
+        def sc(f):
+            r = content_model.predict_v3(f, n_perm=1) if f else None
+            return r["prob_phishing"] if r else None
+        res["rows"] = [[r["label"], (r["url"].split("/")[2] if "//" in r["url"] else r["url"])[:40], r["src"][:3], sc(r.get("static")), sc(r.get("rendered")),
+                        (r.get("static") or {}).get("text_words_log"), (r.get("rendered") or {}).get("text_words_log"), (r.get("dyn") or {}).get("requests"),
+                        (r.get("dyn") or {}).get("hosts"), r.get("dyn_status") if r.get("dyn_status") != "ok" else 1,
+                        (r.get("static") or {}).get("n_password"), ((r.get("dyn") or {}).get("dom") or {}).get("pw")] for r in res["rows"]]
+    return res
 
 
 @bp.route("/settings/import", methods=["POST"])
