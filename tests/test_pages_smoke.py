@@ -65,6 +65,16 @@ class Smoke(unittest.TestCase):
         body2 = self._scan(BLOG, "garden-notes.example")
         self.assertIn("آمن", body2)
 
+    def test_blocked_site_gets_link_and_domain_assessment_not_a_fake_verdict(self):
+        from hyper.analysis import content
+        url = "https://blocked-shop.example/"
+        blocked = "<html><body>Access denied. Your request has been blocked.</body></html>"
+        with mock.patch.object(content, "fetch", return_value=(url, 403, blocked, [url])), mock.patch.object(content, "_wayback", return_value=None):
+            body = self.c.post("/content", data={"url": url}, follow_redirects=True).get_data(as_text=True)
+        self.assertIn("الحكم المبني على الرابط والنطاق", body)
+        self.assertIn("رفض الوصول الآلي", body)
+        self.assertNotIn('class="badge v-Safe"', body)
+
 
 if __name__ == "__main__":
     unittest.main()

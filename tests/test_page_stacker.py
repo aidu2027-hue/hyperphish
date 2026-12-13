@@ -162,3 +162,36 @@ class BlockedAndNoCapture(unittest.TestCase):
         from hyper.analysis.content import BLOCK_PAGE_RE
         self.assertTrue(BLOCK_PAGE_RE.search("your request has been blocked. this could be due to several reasons"))
         self.assertFalse(BLOCK_PAGE_RE.search("welcome to our shop"))
+
+
+class ResilientFetch(unittest.TestCase):
+    BLOCK = "<html><body>Your request has been blocked. This could be due to several reasons.</body></html>"
+    REAL = "<html lang=en><head><title>Shop</title></head><body><nav><a href='/'>Home</a></nav>" + "<p>Good products at fair prices for everyone. </p>" * 40 + "</body></html>"
+
+    def run_case(self, first, second, archive):
+        from unittest import mock
+        from hyper.analysis import content
+        url = "https://shop.example/"
+        calls = []
+
+        def fake_fetch(u, html_only=False, headers=None):
+            calls.append(bool(headers))
+            c, h = second if headers else first
+            return u, c, h, [{"url": u, "status": c}]
+        with mock.patch.object(content, "fetch", fake_fetch), mock.patch.object(content, "_wayback", return_value=archive):
+            return content.analyze(url, lambda h: ".".join(h.split(".")[-2:])), calls
+
+    def test_browser_headers_retry_succeeds(self):
+        r, calls = self.run_case((403, self.BLOCK), (200, self.REAL), None)
+        self.assertEqual(r["status"], "ok"); self.assertEqual(r["facts"]["fetched_via"], "browser-headers"); self.assertEqual(calls, [False, True])
+
+    def test_archive_used_and_disclosed_and_never_trusted(self):
+        r, _ = self.run_case((403, self.BLOCK), (403, self.BLOCK), ("https://web.archive.org/web/2024id_/https://shop.example/", 200, self.REAL, "2024-05-01"))
+        self.assertEqual(r["status"], "ok"); self.assertEqual(r["facts"]["fetched_via"], "archive"); self.assertEqual(r["facts"]["archive_date"], "2024-05-01")
+        self.assertIn("archived_copy", {e["type"] for e in r["evidence"]}); self.assertNotIn("trusted_host", r)
+
+    def test_fully_blocked_is_not_a_verdict(self):
+        r, _ = self.run_case((200, self.BLOCK), (200, self.BLOCK), None)
+        self.assertEqual(r["status"], "blocked")
+        from hyper.services.url_view import content_gauge
+        self.assertEqual(content_gauge(r)["level"], "Unknown")

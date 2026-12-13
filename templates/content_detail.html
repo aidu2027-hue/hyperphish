@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% from "_m.html" import verdict, status, icon, empty, gauge, levelbar %}
+{% extends "base.html" %}{% from "_m.html" import verdict, status, icon, empty, gauge, levelbar, sev %}
 {% block title %}تحليل محتوى #{{ s.id }}{% endblock %}{% block heading %}تحليل محتوى الصفحة #{{ s.id }}{% endblock %}
 {% block body %}
 {% set f = c.get('facts', {}) %}{% set po = c.get('page_only') %}{% set m = c.get('model') or {} %}
@@ -12,6 +12,16 @@
 <h3 class="mt">{{ icon('code') }}الصفحة المفحوصة</h3>
 <p class="small muted">هذه النتيجة تخص <b>محتوى الصفحة فقط</b> (HTML والنماذج والسكربتات والنص). لا تستخدم نتيجة تحليل الرابط، والاستثناء الوحيد: التحقق من أن الصفحة تُخدَّم من عنوان تسجيل دخول رسمي لعلامة معروفة (قائمة قصيرة محددة بالمضيف الكامل). <a href="{{ url_for('pages.scan_detail', scan_id=s.id) }}">عرض التحليل الكامل متعدد الطبقات</a> · <a href="{{ url_for('pages.content') }}">تحليل صفحة أخرى</a></p></div>
 
+{% if c.status != 'ok' or G.level == 'Unknown' %}
+<div class="card mt"><div class="row"><h3 style="margin:0">{{ icon('layers') }}الحكم المبني على الرابط والنطاق والاستخبارات</h3>{{ verdict(V.level) }}<b class="end">{{ V.score }}/100</b></div>
+<p class="small mt-s">{% if c.status != 'ok' %}محتوى الصفحة غير متاح للفحص، فهذا حكم من الرابط والنطاق وقوائم التهديدات فقط، وليس حكمًا على ما تعرضه الصفحة.{% else %}المحتوى وحده لا يحسم الحكم؛ هذا التقييم يضيف الرابط والنطاق والاستخبارات.{% endif %}</p>
+<p>{{ V.summary }}</p>
+{% if V.evidence %}<div class="tbl"><table><tr><th>الخطورة</th><th>الدليل</th><th>لماذا يهم</th></tr>{% for e in V.evidence[:8] %}<tr><td>{{ sev(e.severity) }}</td><td>{{ e.title }}</td><td class="small muted">{{ e.meaning }}</td></tr>{% endfor %}</table></div>{% endif %}
+<p class="small muted mt-s">{{ V.recommendation }}</p>
+<p class="small"><a href="{{ url_for('pages.scan_detail', scan_id=s.id) }}">عرض التحليل الكامل متعدد الطبقات</a></p></div>
+{% endif %}
+{% if f.get('fetched_via') == 'archive' %}<div class="card mt"><p class="small"><b>تنبيه:</b> الموقع يمنع الفحص الآلي، فحُلِّلت <b>نسخة مؤرشفة</b> منه بتاريخ {{ f.archive_date }}. قد تختلف عن الصفحة الحية الآن، ولذلك لا نمنحها وضع «موقع رسمي موثوق».</p></div>
+{% elif f.get('fetched_via') == 'browser-headers' %}<div class="card mt"><p class="small muted">الموقع رفض الطلب الآلي البسيط وقُبل بعد إرسال ترويسات متصفح كاملة؛ التحليل على الصفحة الحية.</p></div>{% endif %}
 {% if c.status != 'ok' %}
 <div class="card mt"><h3>{{ icon('alert') }}لا يمكن تحليل المحتوى</h3>
 <p>{{ c.reason or c.verdict }}</p><p class="small muted">لا يُصدَر حكم عن محتوى لم يُحمَّل؛ جرّب رابطًا آخر أو أعد المحاولة لاحقًا. تحليل الرابط وحده متاح من الزر أعلاه.</p></div>

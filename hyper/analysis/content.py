@@ -119,7 +119,65 @@ def is_internal_host(host):
     return False
 
 
-def fetch(url, html_only=False):
+BROWSER_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8", "Accept-Language": "en-US,en;q=0.9,ar;q=0.8",
+    "Upgrade-Insecure-Requests": "1", "Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Site": "none", "Sec-Fetch-User": "?1",
+}
+
+
+def _looks_blocked(code, html):
+    """True when the server refused an automated client (status or a WAF / bot-check page) instead of serving the real page."""
+    if code in (401, 403, 406, 429, 451, 503):
+        return True
+    if code == 200 and html and len(html) < 6000:
+        text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).lower()
+        return len(text) < 800 and bool(BLOCK_PAGE_RE.search(text))
+    return False
+
+
+def _wayback(url):
+    """Closest archived copy of the page (Internet Archive), fetched as raw HTML. -> (snapshot_url, status, html, date) or None."""
+    try:
+        r = requests.get("https://archive.org/wayback/available", params={"url": url}, timeout=8)
+        snap = (r.json().get("archived_snapshots") or {}).get("closest") or {}
+        su = snap.get("url") or ""
+        host = (urlparse(su).hostname or "").lower()
+        if not snap.get("available") or not (host == "archive.org" or host.endswith(".archive.org")):
+            return None
+        ts = snap.get("timestamp") or ""
+        raw = re.sub(r"/web/(\d+)/", r"/web/\1id_/", su.replace("http://", "https://", 1), count=1)
+        g = requests.get(raw, headers={"User-Agent": UA}, timeout=TIMEOUT, stream=True)
+        body = g.raw.read(MAX_BYTES, decode_content=True)
+        if g.status_code != 200 or len(body) < 200:
+            return None
+        return raw, g.status_code, body.decode(g.encoding or "utf-8", errors="replace"), f"{ts[:4]}-{ts[4:6]}-{ts[6:8]}"
+    except Exception:
+        return None
+
+
+def fetch_resilient(url):
+    """Direct fetch; if the server blocks automated clients, retry with a full browser header set, then fall back to an archived copy.
+    -> (final_url, status, html, chain, via, archive_date). via: direct | browser-headers | archive | blocked."""
+    final, code, html, chain = fetch(url)
+    if not _looks_blocked(code, html):
+        return final, code, html, chain, "direct", None
+    try:
+        f2, c2, h2, ch2 = fetch(url, headers=BROWSER_HEADERS)
+        if not _looks_blocked(c2, h2):
+            return f2, c2, h2, ch2, "browser-headers", None
+    except BlockedTarget:
+        raise
+    except Exception:
+        pass
+    arc = _wayback(final or url)
+    if arc:
+        su, ac, ah, date = arc
+        return final, 200, ah, chain + [{"url": su, "status": ac, "archive": True}], "archive", date
+    return final, code, html, chain, "blocked", None
+
+
+def fetch(url, html_only=False, headers=None):
     """Follow redirects by hand, checking every hop. -> (final_url, status, html, chain).
     html_only: do not read the body unless the server says it is HTML (used when collecting from malware feeds)."""
     chain, current = [], url
@@ -128,7 +186,7 @@ def fetch(url, html_only=False):
         host = urlparse(current).hostname or ""
         if is_internal_host(host):
             raise BlockedTarget(f"{host} يشير إلى عنوان داخلي")
-        r = session.get(current, headers={"User-Agent": UA}, timeout=TIMEOUT, allow_redirects=False, stream=True)
+        r = session.get(current, headers=headers or {"User-Agent": UA}, timeout=TIMEOUT, allow_redirects=False, stream=True)
         chain.append({"url": current, "status": r.status_code})
         if r.is_redirect or r.status_code in (301, 302, 303, 307, 308):
             nxt = r.headers.get("Location")
@@ -168,7 +226,7 @@ def analyze(url, find_domain):
     try:
         if is_internal_host(urlparse(url).hostname or ""):        # first hop (every redirect is checked in fetch)
             raise BlockedTarget(f"{urlparse(url).hostname} يشير إلى عنوان داخلي")
-        final_url, code, html, chain = fetch(url)
+        final_url, code, html, chain, via, archive_date = fetch_resilient(url)
     except BlockedTarget as e:
         out.update(status="skipped", verdict="تم التخطي", reason=f"لم يتم الجلب: {e} (حماية الخادم).")
         return out
@@ -183,6 +241,12 @@ def analyze(url, find_domain):
     f = out["facts"]
     f.update(final_url=final_url, http_status=code, redirects=len(chain) - 1, redirect_chain=chain,
              cross_domain_redirect=bool(start_reg and page_reg and start_reg != page_reg), html_bytes=len(html))
+    f.update(fetched_via=via, archive_date=archive_date)
+    if via == "blocked":
+        out.update(status="blocked", verdict="الموقع يمنع الفحص الآلي",
+                   reason=f"الموقع رفض الوصول الآلي (HTTP {code}) حتى مع ترويسات متصفح كاملة، ولا توجد نسخة مؤرشفة. "
+                          "لم يُحكم على المحتوى؛ الحكم أدناه مبني على الرابط والنطاق والاستخبارات.")
+        return out
     if code >= 400 or len(html) < 200:
         out.update(status="unavailable", verdict="تعذّر الوصول للموقع",
                    reason=f"الخادم ردّ بـ HTTP {code} وحجم {len(html)} بايت.")
@@ -359,7 +423,11 @@ def analyze(url, find_domain):
         out["dynamic"] = {"status": "error", "reason": type(e).__name__}
 
     # ---- the page is served from the brand's own sign-in host and nothing in it (static or dynamic) is hostile
-    trusted = trust_decision(final_url, ((out.get("dynamic") or {}).get("summary") or {}).get("final_url"), ev, score)
+    if via == "archive":
+        add("archived_copy", "info", f"الموقع يمنع الفحص الآلي، فحُلِّلت نسخة مؤرشفة منه بتاريخ {archive_date}؛ قد تختلف عن الصفحة الحية الآن.", 0)
+    elif via == "browser-headers":
+        add("browser_headers_needed", "info", "الموقع رفض الطلب الآلي البسيط وقُبل بعد إرسال ترويسات متصفح كاملة.", 0)
+    trusted = None if via == "archive" else trust_decision(final_url, ((out.get("dynamic") or {}).get("summary") or {}).get("final_url"), ev, score)
     if trusted:
         add("official_identity_host", "info", f"الصفحة تُخدَّم من عنوان تسجيل الدخول الرسمي لـ {trusted} (HTTPS)، "
             "ولا توجد أدلة عدائية في كودها أو سلوكها.", 0)
