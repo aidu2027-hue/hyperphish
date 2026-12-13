@@ -46,6 +46,7 @@ VT_KEY_NAMES = ("VT_API_KEY", "VIRUSTOTAL_API_KEY", "VIRUS_TOTAL_API_KEY", "API_
 VT_API_KEY = next((os.environ[n].strip() for n in VT_KEY_NAMES if os.environ.get(n, "").strip()), "")
 
 # feature switches (can be set in .env)
+DYNAMIC_ENABLED = os.environ.get("HYPER_DYNAMIC_ENABLED", "0") == "1"      # JavaScript execution layer: disabled; verdicts use the static HTML analysis
 DYNAMIC_ANALYSIS = os.environ.get("HYPER_DYNAMIC", "0") == "1"        # needs the isolated browser (hyper/sandbox); off on Vercel
 SANDBOX_URL = os.environ.get("HYPER_SANDBOX_URL", "").rstrip("/")            # external sandbox worker (hyper/sandbox/service.py)
 SANDBOX_TOKEN = os.environ.get("HYPER_SANDBOX_TOKEN", "")                      # shared secret, only ever sent server-to-server

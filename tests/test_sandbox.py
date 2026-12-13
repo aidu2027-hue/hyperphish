@@ -121,10 +121,19 @@ class DynamicLayer(unittest.TestCase):
         from hyper.analysis import content
         url = "http://sandbox-test.example/"
         real = runner.analyze
-        with mock.patch.object(config, "DYNAMIC_ANALYSIS", dynamic_on), \
+        with mock.patch.object(config, "DYNAMIC_ANALYSIS", dynamic_on), mock.patch.object(config, "DYNAMIC_ENABLED", True), \
              mock.patch.object(content, "fetch", return_value=(url, 200, self.HTML, [url])), \
              mock.patch.object(runner, "analyze", lambda u, timeout=25, upstream=None, _test_html=None: real(u, timeout, upstream, _test_html=self.HTML)):
             return content.analyze(url, lambda h: (".".join(h.split(".")[-2:]), None) and ".".join(h.split(".")[-2:]))
+
+    def test_layer_disabled_by_default_leaves_no_dynamic_section(self):
+        from unittest import mock
+        from hyper import config
+        from hyper.analysis import content
+        url = "http://sandbox-test.example/"
+        with mock.patch.object(config, "DYNAMIC_ENABLED", False), mock.patch.object(content, "fetch", return_value=(url, 200, self.HTML, [url])):
+            r = content.analyze(url, lambda h: ".".join(h.split(".")[-2:]))
+        self.assertNotIn("dynamic", r)
 
     def test_dynamic_off_reports_skipped_and_misses_runtime_form(self):
         r = self._run(False)

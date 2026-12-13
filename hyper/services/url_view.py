@@ -144,11 +144,9 @@ def content_gauge(c):
     if c.get("trusted_host") and level == "Safe":
         note = (f"الحكم «آمن» مبني على أن الصفحة تُخدَّم من عنوان تسجيل الدخول الرسمي لـ {c['trusted_host']} عبر HTTPS مع غياب أي دليل عدائي. "
                 f"احتمال النموذج الخام ({round((prob or 0) * 100)}%) يعكس أن صفحات الدخول تشبه صفحات التصيد في بنيتها ولا يعني خطرًا هنا.")
-    shell = bool((c.get("facts") or {}).get("js_shell"))
-    dyn_ok = (c.get("dynamic") or {}).get("status") == "ok"
-    if shell and level == "Unknown" and not dyn_ok:
+    if bool(facts.get("js_shell")) and level == "Unknown":
         note += (" سبب نقص الأدلة: الصفحة «قشرة JavaScript» (HTML الأصلي يكاد يخلو من المحتوى لأن الصفحة تُبنى بالجافاسكربت)، "
-                 "فالتحليل الثابت محدود. يلزم التحليل الديناميكي (تشغيل الصفحة في متصفح معزول) لحكم أدق، وهو غير متصل بهذه النسخة حاليًا.")
+                 "والتحليل هنا يعتمد على HTML الثابت فقط، لذلك لا يمكن الحكم على ما تعرضه بعد التشغيل.")
     return {"level": level, "score": sc, "label": LEVELS[level][0], "prob": prob, "score_note": note}
 
 

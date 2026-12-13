@@ -153,6 +153,10 @@ def _reg(host, find_domain):
     return find_domain(host)[0] if host else ""
 
 
+class _DynamicOff(Exception):
+    pass
+
+
 BLOCK_PAGE_RE = re.compile(r"request has been blocked|access denied|just a moment|attention required|verify (that )?you are (a )?human|checking your browser|"
                            r"enable javascript and cookies|pardon our interruption|request blocked|unusual traffic|are you a robot|errors\.edgesuite|"
                            r"incapsula incident|sorry, you have been blocked")
@@ -325,6 +329,8 @@ def analyze(url, find_domain):
 
     # ---- dynamic layer (isolated browser): what the page does when its JavaScript runs
     try:
+        if not config.DYNAMIC_ENABLED:                       # off by default: the verdict rests on the static HTML analysis only
+            raise _DynamicOff()
         from . import dynamic
         dyn = dynamic.run(final_url, f["password_fields"], lambda h: _reg(h, find_domain))
         html_dyn = dyn.pop("dom_html", "")
@@ -347,6 +353,8 @@ def analyze(url, find_domain):
                     out["model"]["prob_phishing"] = md["prob_phishing"]
                     out["model"]["scored_on"] = "rendered_dom"
                     out["page_feats_v2"] = {k: fd[k] for k in page_features.FEATURES if k in fd}
+    except _DynamicOff:
+        pass
     except Exception as e:
         out["dynamic"] = {"status": "error", "reason": type(e).__name__}
 
