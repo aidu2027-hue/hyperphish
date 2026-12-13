@@ -141,3 +141,24 @@ class TrustDecision(unittest.TestCase):
         self.assertIsNone(td(g, g, [{"severity": "high"}], 10))                     # hostile evidence in code or behaviour
         self.assertIsNone(td(g, g, [], 30))
         self.assertIsNone(td("https://evil.top/", None, [], 0))
+
+
+class BlockedAndNoCapture(unittest.TestCase):
+    def test_blocked_page_is_unknown_not_safe(self):
+        from hyper.services.url_view import content_gauge
+        c = {"status": "ok", "score": 0, "evidence": [], "facts": {"blocked_page": True},
+             "page_only": {"prob_phishing": 0.002, "decision": "legit"}}
+        self.assertEqual(content_gauge(c)["level"], "Unknown")
+
+    def test_clone_without_any_capture_is_suspicious_not_dangerous(self):
+        from hyper.services.url_view import content_gauge
+        c = {"status": "ok", "score": 10, "evidence": [{"severity": "low"}], "facts": {"n_password": 0, "n_forms": 0},
+             "page_only": {"prob_phishing": 0.917, "decision": "phishing"}}
+        self.assertEqual(content_gauge(c)["level"], "Suspicious")
+        c["facts"] = {"n_password": 1, "n_forms": 1}
+        self.assertEqual(content_gauge(c)["level"], "Dangerous")
+
+    def test_block_regex(self):
+        from hyper.analysis.content import BLOCK_PAGE_RE
+        self.assertTrue(BLOCK_PAGE_RE.search("your request has been blocked. this could be due to several reasons"))
+        self.assertFalse(BLOCK_PAGE_RE.search("welcome to our shop"))

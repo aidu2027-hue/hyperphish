@@ -153,6 +153,11 @@ def _reg(host, find_domain):
     return find_domain(host)[0] if host else ""
 
 
+BLOCK_PAGE_RE = re.compile(r"request has been blocked|access denied|just a moment|attention required|verify (that )?you are (a )?human|checking your browser|"
+                           r"enable javascript and cookies|pardon our interruption|request blocked|unusual traffic|are you a robot|errors\.edgesuite|"
+                           r"incapsula incident|sorry, you have been blocked")
+
+
 def analyze(url, find_domain):
     out = {"layer": "content", "status": "ok", "facts": {}, "evidence": [], "score": 0, "verdict": "موقع آمن",
            "method": "نموذج المحتوى المدرَّب content-v1 + قواعد أدلة سلوكية"}
@@ -195,6 +200,8 @@ def analyze(url, find_domain):
     # ---- forms and inputs
     forms = soup.find_all("form")
     pw = soup.find_all("input", {"type": "password"})
+    f["n_password"], f["n_forms"], f["n_inputs"] = len(pw), len(forms), len(soup.find_all("input"))
+    f["blocked_page"] = len(text) < 800 and bool(BLOCK_PAGE_RE.search(low))      # a WAF / bot-check page, not the real site
     ext_forms, mail_forms = [], 0
     for form in forms:
         action = (form.get("action") or "").strip()

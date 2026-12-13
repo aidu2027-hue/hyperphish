@@ -126,8 +126,21 @@ def content_gauge(c):
         level = "Safe"
     else:
         level = "Unknown"
+    facts = c.get("facts") or {}
+    blocked = bool(facts.get("blocked_page")) and not high
+    no_capture = level == "Dangerous" and not crit and not high and rules < 60 and facts.get("n_password") == 0 and not facts.get("n_forms")
+    if blocked:
+        level = "Unknown"
+    elif no_capture:
+        level = "Suspicious"
     sc = gauge_score(level, prob, rules)
     note = score_note(level, sc, prob)
+    if blocked:
+        note = ("الموقع رفض الفحص الآلي وأظهر صفحة حجب/تحقق (وليس محتواه الحقيقي)، فلا يمكن الحكم على المحتوى. "
+                "لا يعني هذا أنه آمن ولا خطِر؛ جرّب تحليل الرابط أو افتح الصفحة بنفسك بحذر.")
+    elif no_capture:
+        note = (f"احتمال النموذج مرتفع ({round((prob or 0) * 100)}%) لأن الصفحة تقلّد علامة/تصميم معروف، لكنها لا تحتوي حقل كلمة مرور ولا نموذجًا لجمع بيانات "
+                "ولا سلوكًا عدائيًا، فلا يوجد ما يسرق بيانات المستخدم. صُنّفت «مشبوه» لا «خطر» حتى يظهر دليل على جمع بيانات أو خداع.")
     if c.get("trusted_host") and level == "Safe":
         note = (f"الحكم «آمن» مبني على أن الصفحة تُخدَّم من عنوان تسجيل الدخول الرسمي لـ {c['trusted_host']} عبر HTTPS مع غياب أي دليل عدائي. "
                 f"احتمال النموذج الخام ({round((prob or 0) * 100)}%) يعكس أن صفحات الدخول تشبه صفحات التصيد في بنيتها ولا يعني خطرًا هنا.")

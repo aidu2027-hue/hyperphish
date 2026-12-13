@@ -94,18 +94,31 @@ def resolve_credentials():
         raise RuntimeError("no credentials")
     wanted = os.environ.get("HYPER_PROJECT_NAME", "hyperphish")
     hint = os.environ.get("HYPER_PROJECT_HINT", "")          # the site's own VERCEL_PROJECT_ID when the runtime provides it
-    teams = [t["id"] for t in _api("/v2/teams?limit=100", token).get("teams", [])]
-    user = _api("/v2/user", token).get("user", {})
-    if user.get("defaultTeamId") and user["defaultTeamId"] not in teams:
-        teams.append(user["defaultTeamId"])
-    for tid in teams:
+    names = [hint, wanted] if hint and hint != wanted else [wanted]
+    errs, teams = [], [None]                                  # None = no teamId (a token whose scope is a single project/account)
+
+    def step(label, fn):
         try:
-            pr = _api("/v9/projects/" + (hint or wanted) + "?teamId=" + tid, token)
-        except Exception:
-            continue
-        os.environ["VERCEL_TEAM_ID"], os.environ["VERCEL_PROJECT_ID"] = tid, pr["id"]
-        return "token"
-    raise RuntimeError("project not visible to the token")
+            return fn()
+        except Exception as e:
+            errs.append(f"{label}:{getattr(e, 'code', type(e).__name__)}")
+            return None
+    for t in (step("teams", lambda: _api("/v2/teams?limit=100", token)) or {}).get("teams", []):
+        teams.append(t["id"])
+    d = ((step("user", lambda: _api("/v2/user", token)) or {}).get("user") or {}).get("defaultTeamId")
+    if d and d not in teams:
+        teams.append(d)
+    for tid in teams:
+        for nm in names:
+            pr = step("project", lambda: _api("/v9/projects/" + nm + (("?teamId=" + tid) if tid else ""), token))
+            if pr and pr.get("id"):
+                acc = pr.get("accountId") or ""
+                team = tid or (acc if acc.startswith("team_") else "")
+                if team:
+                    os.environ["VERCEL_TEAM_ID"] = team
+                os.environ["VERCEL_PROJECT_ID"] = pr["id"]
+                return "token"
+    raise RuntimeError("project not visible to the token (" + ",".join(sorted(set(errs))) + ")")
 
 
 async def sh(box, script, **kw):
@@ -186,6 +199,8 @@ if __name__ == "__main__":
         print(json.dumps(asyncio.run(main(sys.argv[1]))))
     except Exception as e:                                  # never leak credentials or tracebacks into the report
         extra = (" " + str(e.name)) if isinstance(e, ImportError) and getattr(e, "name", None) else ""
+        if isinstance(e, RuntimeError):
+            extra = " " + str(e)[:160]
         code = (" http " + str(e.status_code)) if getattr(e, "status_code", None) else ""
         api = (" code=" + str(e.code)) if getattr(e, "code", None) else ""
         how = "oidc" if os.environ.get("VERCEL_OIDC_TOKEN") else ("token" if os.environ.get("VERCEL_TOKEN") else "none")
