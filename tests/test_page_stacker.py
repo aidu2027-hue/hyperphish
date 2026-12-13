@@ -195,3 +195,43 @@ class ResilientFetch(unittest.TestCase):
         self.assertEqual(r["status"], "blocked")
         from hyper.services.url_view import content_gauge
         self.assertEqual(content_gauge(r)["level"], "Unknown")
+
+
+class CombinedAssessment(unittest.TestCase):
+    def A(self, c, V, rep):
+        from hyper.services.url_view import content_gauge, combined_assessment
+        G = content_gauge(c)
+        return G, combined_assessment(c, G, V, rep)
+
+    SAFE_V = {"level": "Safe", "score": 1}
+
+    def test_stored_microsoft_block_page_is_not_content_and_not_safe_content(self):
+        c = {"status": "ok", "score": 0, "evidence": [], "facts": {"title": "Your request has been blocked. This could be due to several reasons.", "text_chars": 90},
+             "page_only": {"prob_phishing": 0.002, "decision": "legit"}}
+        G, A = self.A(c, self.SAFE_V, True)
+        self.assertTrue(G["blocked"]); self.assertEqual(G["level"], "Unknown"); self.assertIsNone(G["prob"])
+        self.assertFalse(A["content_checked"]); self.assertTrue(A["missing"]); self.assertIn("المحتوى لم يُفحص", A["why"])
+
+    def test_block_page_on_unknown_domain_stays_unknown(self):
+        c = {"status": "ok", "score": 0, "evidence": [], "facts": {"blocked_page": True}, "page_only": {"prob_phishing": 0.01, "decision": "legit"}}
+        self.assertEqual(self.A(c, self.SAFE_V, False)[1]["level"], "Unknown")
+
+    def test_reputable_domain_with_abstaining_content_and_no_hostile_evidence(self):
+        c = {"status": "ok", "score": 0, "evidence": [], "facts": {"title": "Google", "text_chars": 900}, "page_only": {"prob_phishing": 0.22, "decision": "unknown"}}
+        G, A = self.A(c, self.SAFE_V, True)
+        self.assertEqual(G["level"], "Unknown"); self.assertEqual(A["level"], "Safe"); self.assertIn("السمعة", A["why"])
+
+    def test_unknown_domain_with_abstaining_content_is_not_safe(self):
+        c = {"status": "ok", "score": 0, "evidence": [], "facts": {"title": "Shop", "text_chars": 900}, "page_only": {"prob_phishing": 0.22, "decision": "unknown"}}
+        self.assertEqual(self.A(c, self.SAFE_V, False)[1]["level"], "Unknown")
+
+    def test_reputation_never_overrides_hostile_page_evidence(self):
+        c = {"status": "ok", "score": 70, "evidence": [{"severity": "high"}, {"severity": "critical"}], "facts": {"title": "x", "text_chars": 900, "n_password": 1, "n_forms": 1},
+             "page_only": {"prob_phishing": 0.9, "decision": "phishing"}}
+        G, A = self.A(c, self.SAFE_V, True)
+        self.assertEqual(A["level"], "Dangerous")
+
+    def test_clean_content_is_safe(self):
+        c = {"status": "ok", "score": 0, "evidence": [], "facts": {"title": "Cloudflare", "text_chars": 5000}, "page_only": {"prob_phishing": 0.005, "decision": "legit"}}
+        G, A = self.A(c, self.SAFE_V, True)
+        self.assertEqual(A["level"], "Safe"); self.assertTrue(A["content_checked"])

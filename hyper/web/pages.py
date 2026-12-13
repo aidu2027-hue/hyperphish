@@ -296,11 +296,12 @@ def content_detail(scan_id):
     c = s["layers"].get("content") or {}
     V = dict(url_view.build(s))
     known = any(e.get("type") == "domain_reputation" for e in (s["layers"].get("url") or {}).get("evidence", []))
-    if c.get("status") != "ok" and V.get("level") == "Safe" and not known:
+    G = url_view.content_gauge(c)
+    if (c.get("status") != "ok" or G.get("blocked")) and V.get("level") == "Safe" and not known:
         # the page could not be read and the domain is not a known reputable one: absence of URL red flags is not a safety verdict
         V.update(level="Unknown", score=max(V.get("score", 0), 30),
                  summary="لا توجد مؤشرات تصيد على مستوى الرابط، لكن النطاق غير معروف السمعة ولم يُفحص محتواه، فلا يمكن اعتباره آمنًا. " + (V.get("summary") or ""))
-    return render_template("content_detail.html", active="content", s=s, L=s["layers"], c=c, G=url_view.content_gauge(c), V=V)
+    return render_template("content_detail.html", active="content", s=s, L=s["layers"], c=c, G=G, V=V, A=url_view.combined_assessment(c, G, V, known))
 
 
 @bp.route("/visual")

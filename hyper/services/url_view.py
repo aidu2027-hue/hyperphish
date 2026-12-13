@@ -107,6 +107,46 @@ def score_note(level, score, prob):
             "الحكم يستند إلى عتبات النموذج والأدلة الأخرى لا إلى الاحتمال وحده، لذلك لا يوجد تعارض بين الرقمين.")
 
 
+def is_block_page(facts):
+    """The fetched 'page' is a WAF / CAPTCHA / bot-check / error page, not the site itself (also recognises scans stored before the flag existed)."""
+    from ..analysis.content import BLOCK_PAGE_RE
+    if (facts or {}).get("blocked_page"):
+        return True
+    t = ((facts or {}).get("title") or "").lower()
+    return bool(t) and bool(BLOCK_PAGE_RE.search(t)) and (facts.get("text_chars") or 0) < 1500
+
+
+def combined_assessment(c, G, V, reputable):
+    """Separate results (content / link+domain) and one explicit combined verdict with what was and was not checked.
+    Never treats a block page as content, never calls an unknown domain safe, and a reputable domain is only supportive evidence: it
+    cannot override hostile evidence found in the page or the link."""
+    facts = (c or {}).get("facts") or {}
+    ok = (c or {}).get("status") == "ok" and not G.get("blocked")
+    ev = (c or {}).get("evidence") or []
+    hostile = any(e.get("severity") in ("critical", "high") for e in ev) or ((c or {}).get("score") or 0) >= 30
+    rank = {"Safe": 0, "Unknown": 1, "Suspicious": 2, "Dangerous": 3}
+    checked, missing = ["الرابط (نموذج الرابط وقواعده)"], []
+    checked.append("سمعة النطاق: " + ("ضمن أشهر 3000 نطاق وليس موقع نشر مفتوح" if reputable else "غير معروف السمعة"))
+    if ok:
+        checked.append("محتوى الصفحة (HTML والنماذج والسكربتات والنص)" + (" — من نسخة مؤرشفة" if facts.get("fetched_via") == "archive" else ""))
+    else:
+        missing.append("محتوى الصفحة: " + ("الموقع عرض صفحة حجب/تحقق بدل محتواه" if G.get("blocked") else "لم يُحمَّل") + " — لم يُستخدم في الحكم")
+    cl, vl = (G.get("level") if ok else None), V.get("level")
+    worst = max([x for x in (cl, vl) if x and x != "Unknown"] or ["Unknown"], key=lambda k: rank[k])
+    if rank.get(worst, 1) >= 2:
+        level, why = worst, "ظهرت أدلة مقلقة في " + ("المحتوى" if cl == worst else "الرابط/النطاق") + ": الحكم الأشد هو المعتمد."
+    elif ok and cl == "Safe" and vl in ("Safe", "Unknown"):
+        level, why = "Safe", "المحتوى سليم ولا توجد مؤشرات على الرابط" + (" مع سمعة نطاق قوية." if reputable else ".")
+    elif ok and cl == "Unknown" and reputable and vl == "Safe" and not hostile:
+        level, why = "Safe", "المحتوى غير محسوم بمفرده، لكن النطاق عريق السمعة والرابط سليم ولم يُرصد أي دليل عدائي في الصفحة؛ الاعتماد هنا على السمعة وغياب الأدلة، وليس على المحتوى وحده."
+    elif not ok and reputable and vl == "Safe":
+        level, why = "Safe", "على مستوى الرابط والنطاق فقط: نطاق عريق السمعة بلا مؤشرات على الرابط. المحتوى لم يُفحص."
+    else:
+        level, why = "Unknown", "الأدلة المتاحة لا تكفي لحكم موثوق" + ("" if ok else " (المحتوى لم يُفحص والنطاق غير معروف السمعة)") + "."
+    score = max([x for x in ((G.get("score") if ok else None), V.get("score")) if x is not None] or [0]) if level != "Safe" else min(V.get("score", 0), G.get("score", 0) if ok else 99, 29)
+    return {"level": level, "score": score, "why": why, "checked": checked, "missing": missing, "content_checked": ok}
+
+
 def content_gauge(c):
     """Verdict level + score for the PAGE CONTENT result only (content-only model + rule evidence; no URL/domain information)."""
     if (c or {}).get("status") != "ok":
@@ -127,7 +167,7 @@ def content_gauge(c):
     else:
         level = "Unknown"
     facts = c.get("facts") or {}
-    blocked = bool(facts.get("blocked_page")) and not high
+    blocked = is_block_page(facts) and not high
     no_capture = level == "Dangerous" and not crit and not high and rules < 60 and facts.get("n_password") == 0 and not facts.get("n_forms")
     if blocked:
         level = "Unknown"
@@ -147,7 +187,7 @@ def content_gauge(c):
     if bool(facts.get("js_shell")) and level == "Unknown":
         note += (" سبب نقص الأدلة: الصفحة «قشرة JavaScript» (HTML الأصلي يكاد يخلو من المحتوى لأن الصفحة تُبنى بالجافاسكربت)، "
                  "والتحليل هنا يعتمد على HTML الثابت فقط، لذلك لا يمكن الحكم على ما تعرضه بعد التشغيل.")
-    return {"level": level, "score": sc, "label": LEVELS[level][0], "prob": prob, "score_note": note}
+    return {"level": level, "score": sc, "label": LEVELS[level][0], "prob": None if blocked else prob, "score_note": note, "blocked": blocked}
 
 
 def qr_gauge(analysis):

@@ -245,7 +245,7 @@ def analyze(url, find_domain):
     if via == "blocked":
         out.update(status="blocked", verdict="الموقع يمنع الفحص الآلي",
                    reason=f"الموقع رفض الوصول الآلي (HTTP {code}) حتى مع ترويسات متصفح كاملة، ولا توجد نسخة مؤرشفة. "
-                          "لم يُحكم على المحتوى؛ الحكم أدناه مبني على الرابط والنطاق والاستخبارات.")
+                          "لم يُحكم على المحتوى؛ الحكم المجمّع أعلاه مبني على الرابط والنطاق والاستخبارات.")
         return out
     if code >= 400 or len(html) < 200:
         out.update(status="unavailable", verdict="تعذّر الوصول للموقع",

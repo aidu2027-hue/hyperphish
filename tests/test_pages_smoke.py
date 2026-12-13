@@ -71,7 +71,7 @@ class Smoke(unittest.TestCase):
         blocked = "<html><body>Access denied. Your request has been blocked.</body></html>"
         with mock.patch.object(content, "fetch", return_value=(url, 403, blocked, [url])), mock.patch.object(content, "_wayback", return_value=None):
             body = self.c.post("/content", data={"url": url}, follow_redirects=True).get_data(as_text=True)
-        self.assertIn("الحكم المبني على الرابط والنطاق", body)
+        self.assertIn("الحكم المجمّع وما تم فحصه", body)
         self.assertIn("رفض الوصول الآلي", body)
         self.assertNotIn('class="badge v-Safe"', body)
 
