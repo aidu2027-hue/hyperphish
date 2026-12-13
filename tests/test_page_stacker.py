@@ -106,43 +106,6 @@ class StaticHtmlAndV3(unittest.TestCase):
         self.assertGreater(bad["prob_phishing"], ok["prob_phishing"])
 
 
-class OfficialIdentity(unittest.TestCase):
-    def test_hosts(self):
-        from hyper.analysis.content import official_identity as oi
-        self.assertEqual(oi("https://accounts.google.com/v3/signin/identifier"), "Google")
-        self.assertEqual(oi("https://login.microsoftonline.com/common/oauth2"), "Microsoft")
-        self.assertEqual(oi("https://www.paypal.com/signin?x=1"), "PayPal")
-        self.assertEqual(oi("https://github.com/login"), "GitHub")
-        for bad in ("http://accounts.google.com/", "https://accounts.google.com.evil.top/", "https://evil.top/accounts.google.com",
-                    "https://sites.google.com/view/x", "https://docs.google.com/forms/d/e/1", "https://user.github.io/", "https://paypal.com.evil.top/",
-                    "https://accounts.google.com:8443/", "https://google.com/", "https://login-paypal.com/",
-                    "https://accounts.google.com@evil.top/", "https://user:pw@accounts.google.com/", "https://accounts.google.com./",
-                    "https://www.google.com/amp/s/evil.top/", "https://www.paypal.com/pp/user-content/x", "https://github.com/evil/repo",
-                    "https://www.facebook.com/somepage/posts/1", "https://xn--accounts-google-9nb.com/"):
-            self.assertIsNone(oi(bad), bad)
-
-    def test_gauge_safe_only_without_hostile_evidence(self):
-        from hyper.services.url_view import content_gauge
-        base = {"status": "ok", "score": 10, "trusted_host": "Google", "page_only": {"prob_phishing": 0.377, "decision": "unknown"}, "evidence": []}
-        self.assertEqual(content_gauge(base)["level"], "Safe")
-        hostile = dict(base, evidence=[{"severity": "high", "type": "external_login_form"}])
-        self.assertNotEqual(content_gauge(hostile)["level"], "Safe")
-        self.assertEqual(content_gauge(dict(base, page_only={"prob_phishing": 0.95, "decision": "phishing"}))["level"], "Safe")  # the model cannot judge official sign-in pages
-
-
-class TrustDecision(unittest.TestCase):
-    def test_all_conditions(self):
-        from hyper.analysis.content import trust_decision as td
-        g = "https://accounts.google.com/v3/signin/identifier"
-        self.assertEqual(td(g, g, [], 10), "Google")
-        self.assertEqual(td(g, None, [{"severity": "medium"}], 29), "Google")
-        self.assertIsNone(td(g, "https://evil.top/login", [], 0))                   # JavaScript navigated away from the official endpoint
-        self.assertIsNone(td(g, "https://login.live.com/", [], 0))                  # ... or to another brand
-        self.assertIsNone(td(g, g, [{"severity": "high"}], 10))                     # hostile evidence in code or behaviour
-        self.assertIsNone(td(g, g, [], 30))
-        self.assertIsNone(td("https://evil.top/", None, [], 0))
-
-
 class BlockedAndNoCapture(unittest.TestCase):
     def test_blocked_page_is_unknown_not_safe(self):
         from hyper.services.url_view import content_gauge
@@ -195,43 +158,3 @@ class ResilientFetch(unittest.TestCase):
         self.assertEqual(r["status"], "blocked")
         from hyper.services.url_view import content_gauge
         self.assertEqual(content_gauge(r)["level"], "Unknown")
-
-
-class CombinedAssessment(unittest.TestCase):
-    def A(self, c, V, rep):
-        from hyper.services.url_view import content_gauge, combined_assessment
-        G = content_gauge(c)
-        return G, combined_assessment(c, G, V, rep)
-
-    SAFE_V = {"level": "Safe", "score": 1}
-
-    def test_stored_microsoft_block_page_is_not_content_and_not_safe_content(self):
-        c = {"status": "ok", "score": 0, "evidence": [], "facts": {"title": "Your request has been blocked. This could be due to several reasons.", "text_chars": 90},
-             "page_only": {"prob_phishing": 0.002, "decision": "legit"}}
-        G, A = self.A(c, self.SAFE_V, True)
-        self.assertTrue(G["blocked"]); self.assertEqual(G["level"], "Unknown"); self.assertIsNone(G["prob"])
-        self.assertFalse(A["content_checked"]); self.assertTrue(A["missing"]); self.assertIn("المحتوى لم يُفحص", A["why"])
-
-    def test_block_page_on_unknown_domain_stays_unknown(self):
-        c = {"status": "ok", "score": 0, "evidence": [], "facts": {"blocked_page": True}, "page_only": {"prob_phishing": 0.01, "decision": "legit"}}
-        self.assertEqual(self.A(c, self.SAFE_V, False)[1]["level"], "Unknown")
-
-    def test_reputable_domain_with_abstaining_content_and_no_hostile_evidence(self):
-        c = {"status": "ok", "score": 0, "evidence": [], "facts": {"title": "Google", "text_chars": 900}, "page_only": {"prob_phishing": 0.22, "decision": "unknown"}}
-        G, A = self.A(c, self.SAFE_V, True)
-        self.assertEqual(G["level"], "Unknown"); self.assertEqual(A["level"], "Safe"); self.assertIn("السمعة", A["why"])
-
-    def test_unknown_domain_with_abstaining_content_is_not_safe(self):
-        c = {"status": "ok", "score": 0, "evidence": [], "facts": {"title": "Shop", "text_chars": 900}, "page_only": {"prob_phishing": 0.22, "decision": "unknown"}}
-        self.assertEqual(self.A(c, self.SAFE_V, False)[1]["level"], "Unknown")
-
-    def test_reputation_never_overrides_hostile_page_evidence(self):
-        c = {"status": "ok", "score": 70, "evidence": [{"severity": "high"}, {"severity": "critical"}], "facts": {"title": "x", "text_chars": 900, "n_password": 1, "n_forms": 1},
-             "page_only": {"prob_phishing": 0.9, "decision": "phishing"}}
-        G, A = self.A(c, self.SAFE_V, True)
-        self.assertEqual(A["level"], "Dangerous")
-
-    def test_clean_content_is_safe(self):
-        c = {"status": "ok", "score": 0, "evidence": [], "facts": {"title": "Cloudflare", "text_chars": 5000}, "page_only": {"prob_phishing": 0.005, "decision": "legit"}}
-        G, A = self.A(c, self.SAFE_V, True)
-        self.assertEqual(A["level"], "Safe"); self.assertTrue(A["content_checked"])

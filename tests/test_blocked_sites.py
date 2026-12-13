@@ -11,7 +11,6 @@ from unittest import mock
 
 from hyper import config
 from hyper.analysis import content, infra
-from hyper.services.url_view import combined_assessment, content_gauge, infra_view
 
 BLOCK = "<html><body>Access denied. Your request has been blocked.</body></html>"
 SHELL = "<html><head><title>App</title></head><body><div id=root></div>" + "<script src=/a.js></script>" * 5 + "</body></html>"
@@ -72,40 +71,6 @@ class ClientProfiles(unittest.TestCase):
     def test_waf_header_detection(self):
         self.assertEqual(content._waf({"CF-RAY": "1"}), "Cloudflare"); self.assertEqual(content._waf({"Server": "AkamaiGHost"}), "Akamai")
         self.assertEqual(content._waf({"Server": "nginx"}), "")
-
-
-def _infra(tls_age=400, org="Example Corp", covers=True, domain_age=4000, expired=False):
-    return {"status": "ok", "tls": {"status": "ok", "issuer": "DigiCert", "org": org, "age_days": tls_age, "covers_host": covers, "expired": expired},
-            "whois": {"status": "ok", "age_days": domain_age}}
-
-
-class CombinedWithInfra(unittest.TestCase):
-    BLOCKED = {"status": "blocked", "score": 0, "evidence": [], "facts": {"protection": "Cloudflare", "fetch_attempts": [{"via": "direct", "status": 403}, {"via": "mobile-browser", "status": 403}]}}
-    V = {"level": "Safe", "score": 5}
-
-    def A(self, reputable, infra_layer):
-        G = content_gauge(self.BLOCKED)
-        return combined_assessment(self.BLOCKED, G, self.V, reputable, infra_layer)
-
-    def test_reputable_domain_with_valid_certificate_is_safe_and_says_what_was_checked(self):
-        A = self.A(True, _infra())
-        self.assertEqual(A["level"], "Safe"); self.assertTrue(any("شهادة TLS" in x and "Example Corp" in x for x in A["checked"]))
-        self.assertTrue(any("Cloudflare" in x and "محاولات" in x for x in A["missing"]))
-
-    def test_reputable_domain_with_bad_certificate_is_not_safe(self):
-        self.assertNotEqual(self.A(True, _infra(covers=False))["level"], "Safe")
-
-    def test_unknown_young_domain_that_blocks_scanners_is_suspicious(self):
-        A = self.A(False, _infra(domain_age=12))
-        self.assertEqual(A["level"], "Suspicious"); self.assertIn("حديث", A["why"]); self.assertGreaterEqual(A["score"], 50)
-
-    def test_unknown_old_domain_with_good_certificate_stays_unknown_but_explains(self):
-        A = self.A(False, _infra())
-        self.assertEqual(A["level"], "Unknown"); self.assertIn("لا تُنذر بخطر", A["why"])
-
-    def test_no_infra_data_is_handled(self):
-        self.assertEqual(self.A(False, None)["level"], "Unknown")
-        self.assertEqual(infra_view({"status": "error"}), ([], []))
 
 
 class TlsOrganisation(unittest.TestCase):

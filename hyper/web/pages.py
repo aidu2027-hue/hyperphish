@@ -77,7 +77,7 @@ def ev_ar(e):
     if e.get("type") in URL_EVIDENCE_AR and e.get("observed_in") == "url":
         return URL_EVIDENCE_AR[e["type"]]
     if e.get("type") == "domain_reputation":
-        return "الدومين المسجّل من أشهر المواقع عالميًا (قائمة Tranco) — سمعة موثوقة."
+        return "الدومين المسجّل ضمن أشهر المواقع عالميًا (قائمة Tranco) — معلومة فقط: الشهرة لا تجعل الموقع آمنًا."
     return e.get("description", "")
 
 
@@ -279,7 +279,7 @@ def content():
         if not _quota():
             return redirect(url_for("pages.content"))
         try:
-            rec = scanner.scan(request.form.get("url", ""), source="content", with_vt=False, with_infra=False)
+            rec = scanner.scan(request.form.get("url", ""), source="content", with_vt=False, with_infra=True)
             db.audit(_u(), "تحليل محتوى صفحة", rec["url"])
         except ValueError as e:
             flash(str(e), "error")
@@ -295,13 +295,11 @@ def content_detail(scan_id):
     from ..services import url_view
     c = s["layers"].get("content") or {}
     V = dict(url_view.build(s))
-    known = any(e.get("type") == "domain_reputation" for e in (s["layers"].get("url") or {}).get("evidence", []))
     G = url_view.content_gauge(c)
-    if (c.get("status") != "ok" or G.get("blocked")) and V.get("level") == "Safe" and not known:
-        # the page could not be read and the domain is not a known reputable one: absence of URL red flags is not a safety verdict
-        V.update(level="Unknown", score=max(V.get("score", 0), 30),
-                 summary="لا توجد مؤشرات تصيد على مستوى الرابط، لكن النطاق غير معروف السمعة ولم يُفحص محتواه، فلا يمكن اعتباره آمنًا. " + (V.get("summary") or ""))
-    return render_template("content_detail.html", active="content", s=s, L=s["layers"], c=c, G=G, V=V, LV={k: v[0] for k, v in url_view.LEVELS.items()}, A=url_view.combined_assessment(c, G, V, known, s['layers'].get('infra')))
+    from ..analysis import assess
+    A = assess.assess(s["layers"])                 # recomputed from the stored layers, so older scans are interpreted by the current engine
+    return render_template("content_detail.html", active="content", s=s, L=s["layers"], c=c, G=G, V=V,
+                           LV={k: v[0] for k, v in url_view.LEVELS.items()}, A=A)
 
 
 @bp.route("/visual")

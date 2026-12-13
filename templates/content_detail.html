@@ -3,24 +3,19 @@
 {% block body %}
 {% set f = c.get('facts', {}) %}{% set po = c.get('page_only') %}{% set m = c.get('model') or {} %}
 <div class="card"><div class="hero">{{ gauge(A.score, A.level) }}
-<div class="info"><div class="row">{{ verdict(A.level) }}<span class="chip">الحكم المجمّع: المحتوى + الرابط + النطاق</span></div>
+<div class="info"><div class="row">{{ verdict(A.level) }}<span class="chip">ثقة {{ {'high': 'عالية', 'medium': 'متوسطة', 'low': 'منخفضة'}[A.confidence] }} · تغطية الأدلة {{ (A.coverage*100)|round|int }}%</span></div>
 <div class="host mt-s">{{ s.host }}</div><p class="mono small muted" style="word-break:break-all">{{ s.url }}</p>
 <p class="small mt-s">{{ A.why }}</p>
-<p class="small muted">المحتوى وحده: <b>{% if A.content_checked %}{{ G.label }}{% if G.prob is not none %} (احتمال التصيد {{ G.prob|pct }}){% endif %}{% else %}لم يُفحص{% endif %}</b> · الرابط والنطاق وحدهما: <b>{{ LV[V.level] }}</b></p></div>
+<p class="small muted">الحكم يُستنتج من عائلات أدلة مستقلة (أدناه)؛ لا توجد قوائم مواقع موثوقة ولا استثناءات لنطاقات بعينها، وشهرة النطاق وحدها لا تجعله آمنًا، ومنع الفحص الآلي وحده لا يجعله خطِرًا.</p></div>
 <div class="actions"><a class="btn ghost" href="{{ url_for('pages.url_detail', scan_id=s.id) }}">{{ icon('link') }}تحليل الرابط</a></div></div>
 {{ levelbar(A.level) }}
-<h3 class="mt">{{ icon('code') }}الصفحة المفحوصة</h3>
-<p class="small muted">الحكم أعلاه يجمع ثلاث نتائج منفصلة معروضة بالتفصيل تحته: <b>المحتوى</b> (HTML والنماذج والسكربتات والنص)، <b>الرابط</b>، <b>النطاق وسمعته</b>. إن منع الموقع الفحص الآلي يُكتفى بالنتيجتين الأخيرتين مع شهادة TLS وعمر النطاق، ويُكتب صراحةً ما لم يُفحص. المحتوى وحده لا يستخدم نتيجة الرابط، والاستثناء الوحيد: التحقق من أن الصفحة تُخدَّم من عنوان تسجيل دخول رسمي لعلامة معروفة (قائمة قصيرة محددة بالمضيف الكامل). <a href="{{ url_for('pages.scan_detail', scan_id=s.id) }}">عرض التحليل الكامل متعدد الطبقات</a> · <a href="{{ url_for('pages.content') }}">تحليل صفحة أخرى</a></p></div>
+<p class="small muted mt-s"><a href="{{ url_for('pages.scan_detail', scan_id=s.id) }}">عرض التحليل الكامل متعدد الطبقات</a> · <a href="{{ url_for('pages.content') }}">تحليل صفحة أخرى</a></p></div>
 
-<div class="card mt"><div class="row"><h3 style="margin:0">{{ icon('layers') }}الحكم المجمّع وما تم فحصه</h3>{{ verdict(A.level) }}<b class="end">{{ A.score }}/100</b></div>
-<p class="mt-s">{{ A.why }}</p>
-<div class="grid g2 mt-s"><div><p class="small"><b>تم فحصه</b></p>{% for x in A.checked %}<p class="small muted">✓ {{ x }}</p>{% endfor %}</div>
-<div><p class="small"><b>تعذّر فحصه</b></p>{% if A.missing %}{% for x in A.missing %}<p class="small" style="color:var(--bad)">✗ {{ x }}</p>{% endfor %}{% else %}<p class="small muted">لا شيء</p>{% endif %}</div></div>
-<div class="grid g2 mt-s"><div class="card"><p class="small muted">نتيجة المحتوى وحده</p><div class="row">{{ verdict(G.level) }}<span class="small muted">{% if A.content_checked %}{{ G.score }}/100{% else %}لم يُفحص{% endif %}</span></div></div>
-<div class="card"><p class="small muted">نتيجة الرابط والنطاق وحدهما</p><div class="row">{{ verdict(V.level) }}<span class="small muted">{{ V.score }}/100</span></div></div></div>
-{% if V.evidence %}<div class="tbl mt-s"><table><tr><th>الخطورة</th><th>دليل الرابط/النطاق</th><th>لماذا يهم</th></tr>{% for e in V.evidence[:8] %}<tr><td>{{ sev(e.severity) }}</td><td>{{ e.title }}</td><td class="small muted">{{ e.meaning }}</td></tr>{% endfor %}</table></div>{% endif %}
-<p class="small muted mt-s">{{ V.recommendation }}</p>
-<p class="small"><a href="{{ url_for('pages.scan_detail', scan_id=s.id) }}">عرض التحليل الكامل متعدد الطبقات</a></p></div>
+<div class="card mt"><div class="row"><h3 style="margin:0">{{ icon('layers') }}الأدلة التي بُني عليها الحكم</h3><b class="end small">اللوغاريتم الكلي للأرجحية: {{ '%+.1f'|format(A.log_odds) }} · احتمال التصيد المقدَّر {{ (A.posterior*100)|round(1) }}%</b></div>
+<div class="tbl mt-s"><table><tr><th>عائلة الأدلة</th><th>الاتجاه</th><th>الوزن</th><th>التفصيل</th></tr>
+{% for x in A.families %}<tr><td>{{ x.title }}</td><td>{% if x.state == 'na' %}<span class="muted">لم تُفحص</span>{% elif x.state == 'risk' %}<span style="color:var(--bad)">يرفع الخطورة</span>{% elif x.state == 'safe' %}<span style="color:var(--good)">يدعم السلامة</span>{% else %}<span class="muted">محايد</span>{% endif %}</td><td class="mono small">{% if x.state != 'na' %}{{ '%+.1f'|format(x.llr) }}{% else %}—{% endif %}</td><td class="small muted">{{ x.detail }}</td></tr>{% endfor %}</table></div>
+{% if A.missing %}<p class="small mt-s"><b>لم يُفحص / تعذّر:</b></p>{% for x in A.missing %}<p class="small" style="color:var(--bad)">✗ {{ x }}</p>{% endfor %}{% endif %}
+<p class="small muted mt-s">الأوزان قيم لوغاريتمية: موجب يرجّح التصيد وسالب يرجّح السلامة. أوزان العائلات غير المتعلَّمة (عمر النطاق، الشهادة، تقليد الاسم…) اختيارات هندسية محافظة وليست مُعايَرة على بيانات؛ النماذج المتعلَّمة فقط (الرابط/المحتوى) مُدرَّبة. «آمن» يتطلب إشارتين مستقلتين على الأقل للسلامة ومعها ثقة متوسطة فأعلى. {{ V.recommendation }}</p></div>
 {% if f.get('fetched_via') == 'archive' %}<div class="card mt"><p class="small"><b>تنبيه:</b> الموقع يمنع الفحص الآلي، فحُلِّلت <b>نسخة مؤرشفة</b> منه بتاريخ {{ f.archive_date }}. قد تختلف عن الصفحة الحية الآن، ولذلك لا نمنحها وضع «موقع رسمي موثوق».</p></div>
 {% elif f.get('fetched_via') in ('browser-headers', 'mobile-browser', 'text-browser') %}<div class="card mt"><p class="small muted">الطلب الأول رُفض أو رجع بصفحة فارغة؛ جُلبت الصفحة الحية بملف تعريف عميل آخر ({{ {'browser-headers': 'ترويسات متصفح كاملة', 'mobile-browser': 'متصفح جوال', 'text-browser': 'متصفح نصي'}[f.fetched_via] }}).</p></div>{% endif %}
 {% if c.status != 'ok' or G.blocked %}

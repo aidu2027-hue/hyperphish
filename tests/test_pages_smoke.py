@@ -65,14 +65,15 @@ class Smoke(unittest.TestCase):
         body2 = self._scan(BLOG, "garden-notes.example")
         self.assertIn("آمن", body2)
 
-    def test_blocked_site_gets_link_and_domain_assessment_not_a_fake_verdict(self):
+    def test_blocked_site_gets_an_evidence_based_assessment_not_a_fake_verdict(self):
         from hyper.analysis import content
         url = "https://blocked-shop.example/"
         blocked = "<html><body>Access denied. Your request has been blocked.</body></html>"
         with mock.patch.object(content, "fetch", return_value=(url, 403, blocked, [url])), mock.patch.object(content, "_wayback", return_value=None):
             body = self.c.post("/content", data={"url": url}, follow_redirects=True).get_data(as_text=True)
-        self.assertIn("الحكم المجمّع وما تم فحصه", body)
+        self.assertIn("الأدلة التي بُني عليها الحكم", body)
         self.assertIn("رفض الوصول الآلي", body)
+        self.assertIn("لم يُفحص / تعذّر", body)
         self.assertNotIn('class="badge v-Safe"', body)
 
     def _blocked_scan(self, host):
@@ -82,19 +83,17 @@ class Smoke(unittest.TestCase):
         with mock.patch.object(content, "fetch", return_value=(url, 403, blocked, [{"url": url, "status": 403, "waf": "Cloudflare"}])), mock.patch.object(content, "_wayback", return_value=None):
             return self.c.post("/content", data={"url": url}, follow_redirects=True).get_data(as_text=True)
 
-    def test_headline_is_the_combined_verdict_not_the_content_only_number(self):
+    def test_page_shows_families_confidence_and_what_was_not_examined(self):
         body = self._blocked_scan("www.facebook.com")
-        hero = body[:body.index("الحكم المجمّع وما تم فحصه")]
-        self.assertIn("الحكم المجمّع: المحتوى + الرابط + النطاق", hero)
-        self.assertIn('class="badge v-Safe"', hero)                      # a famous domain whose page refused the scanner: headline is not "insufficient evidence"
-        self.assertNotIn('class="badge v-Unknown"', hero)
-        self.assertIn("المحتوى وحده: <b>لم يُفحص</b>", hero)
-        self.assertIn("Cloudflare", body)                                # the refusal is explained (protection layer + attempts)
+        for needle in ("ثقة ", "تغطية الأدلة", "عائلة الأدلة", "الوصول إلى الصفحة", "Cloudflare", "لا توجد قوائم مواقع موثوقة"):
+            self.assertIn(needle, body)
 
-    def test_unknown_domain_that_refuses_scanners_is_not_headlined_safe(self):
-        body = self._blocked_scan("quiet-shop-4821.example")
-        hero = body[:body.index("الحكم المجمّع وما تم فحصه")]
+    def test_fame_alone_is_never_safe(self):
+        """In this offline sandbox no certificate / registration data can be fetched, so only the link is known: a famous name must not be Safe."""
+        body = self._blocked_scan("www.facebook.com")
+        hero = body[:body.index("الأدلة التي بُني عليها الحكم")]
         self.assertNotIn('class="badge v-Safe"', hero)
+        self.assertNotIn('class="badge v-Dangerous"', hero)             # ... and refusing the scanner is not evidence of danger either
 
 
 if __name__ == "__main__":

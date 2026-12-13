@@ -58,56 +58,6 @@ class BlockedTarget(Exception):
     pass
 
 
-# Exact HTTPS hosts that ARE a brand's own sign-in / account pages (never whole domains: sites.google.com, docs.google.com/forms,
-# *.github.io, *.firebaseapp.com ... host other people's content). Checked on the FINAL host after redirects. In 63k labelled URLs
-# (30k legit / 34k phishing) 38 legit and 0 phishing pages were served from these hosts.
-OFFICIAL_IDENTITY_HOSTS = {
-    # brand: {host: path prefixes that are the brand's own sign-in / account flow (None = the whole host is the sign-in service)}
-    "Google": {"accounts.google.com": None, "mail.google.com": None, "myaccount.google.com": None, "accounts.youtube.com": None},
-    "Microsoft": {"login.microsoftonline.com": None, "login.live.com": None, "login.microsoft.com": None, "account.microsoft.com": None,
-                  "outlook.live.com": None, "outlook.office.com": None},
-    "PayPal": {"www.paypal.com": ("/signin", "/authflow", "/us/signin", "/myaccount")},
-    "Apple": {"appleid.apple.com": None, "idmsa.apple.com": None},
-    "Facebook": {"www.facebook.com": ("/login",), "m.facebook.com": ("/login",)},
-    "Instagram": {"www.instagram.com": ("/accounts/login",)},
-    "LinkedIn": {"www.linkedin.com": ("/login", "/uas/login", "/checkpoint")},
-    "GitHub": {"github.com": ("/login", "/session")},
-    "Amazon": {"www.amazon.com": ("/ap/",), "www.amazon.eg": ("/ap/",), "www.amazon.co.uk": ("/ap/",)},
-    "Dropbox": {"www.dropbox.com": ("/login",)},
-    "Netflix": {"www.netflix.com": ("/login",)},
-    "Yahoo": {"login.yahoo.com": None},
-}
-
-
-def official_identity(final_url):
-    """-> brand name if the URL is HTTPS on one of the brand's own sign-in endpoints (exact host, and path prefix where the host also serves
-    other content), else None. Never a registrable-domain match, so user-content hosts and look-alikes can't qualify."""
-    u = urlparse(final_url or "")
-    if u.scheme != "https" or (u.port not in (None, 443)) or u.username or u.password:
-        return None
-    h = (u.hostname or "").lower()
-    path = u.path or "/"
-    for brand, hosts in OFFICIAL_IDENTITY_HOSTS.items():
-        if h in hosts:
-            prefixes = hosts[h]
-            if prefixes is None or any(path.startswith(x) for x in prefixes):
-                return brand
-    return None
-
-
-def trust_decision(final_url, dynamic_final_url, evidence, score):
-    """Brand name when the page may be treated as the official sign-in page: the static AND (if it ran) the post-JavaScript URL are the same
-    official endpoint, and nothing high/critical was found in code or behaviour."""
-    brand = official_identity(final_url)
-    if not brand:
-        return None
-    if dynamic_final_url and official_identity(dynamic_final_url) != brand:
-        return None
-    if any(e["severity"] in ("critical", "high") for e in evidence) or score >= 30:
-        return None
-    return brand
-
-
 def is_internal_host(host):
     """True if the host resolves to this machine or a private network."""
     try:
@@ -517,12 +467,6 @@ def analyze(url, find_domain):
         add("browser_headers_needed", "info", {"browser-headers": "الموقع رفض الطلب الآلي البسيط وقُبل بعد إرسال ترويسات متصفح كاملة.",
                                               "mobile-browser": "الطلب الأول رُفض أو رجع بصفحة فارغة؛ حُصل على الصفحة بملف تعريف متصفح جوال.",
                                               "text-browser": "الطلب الأول رُفض أو رجع بصفحة فارغة؛ حُصل على الصفحة بملف تعريف متصفح نصي."}[via], 0)
-    trusted = None if via == "archive" else trust_decision(final_url, ((out.get("dynamic") or {}).get("summary") or {}).get("final_url"), ev, score)
-    if trusted:
-        add("official_identity_host", "info", f"الصفحة تُخدَّم من عنوان تسجيل الدخول الرسمي لـ {trusted} (HTTPS)، "
-            "ولا توجد أدلة عدائية في كودها أو سلوكها.", 0)
-        out["trusted_host"] = trusted
-
     if config.USE_BERT and text:
         try:
             from content_analyzer import ai_phishing_score

@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
 
 from .. import config, db
-from ..analysis import content_model, lookalike, content, infra, intent, risk, url_layer, visual, vt
+from ..analysis import assess, content_model, lookalike, content, infra, intent, risk, url_layer, visual, vt
 from . import feeds
 
 sys.path.insert(0, config.ROOT)
@@ -79,8 +79,7 @@ def scan(raw_url, source="manual", with_vt=True, with_infra=True):
         layers["visual"] = {"layer": "visual", "status": "skipped", "note": "لم يتم تحميل الصفحة.", "evidence": []}
     vis_flag = int(bool(layers["visual"].get("evidence")))
 
-    trusted = any(e.get("type") == "domain_reputation" for e in layers["url"].get("evidence", []))
-    layers["lookalike"] = lookalike.analyze(reg, trusted=trusted)
+    layers["lookalike"] = lookalike.analyze(reg)          # always checked: popularity does not exempt a domain (the engine softens old domains)
     cm = (layers["content"].get("model") or {})
     p_url = layers["url"].get("prob_phishing") if layers["url"].get("status") == "ok" else None
     layers["fusion"] = None
@@ -90,8 +89,13 @@ def scan(raw_url, source="manual", with_vt=True, with_infra=True):
     if "prob_phishing" in cm:
         layers["fusion"] = (content_model.stack(p_url, cm.get("prob_phishing"), pf, vis_flag) if pf else None) \
             or content_model.fuse(p_url, cm.get("prob_phishing"), vis_flag)
-    verdict, score, summary = risk.combine(layers["url"], layers["content"], layers["infra"], layers["vt"],
-                                           layers["intel"], layers["lookalike"], layers["fusion"], layers["visual"])
+    _v, _s, summary = risk.combine(layers["url"], layers["content"], layers["infra"], layers["vt"],
+                                   layers["intel"], layers["lookalike"], layers["fusion"], layers["visual"])      # per-layer explanations
+    A = assess.assess(layers)                                  # THE verdict: independent evidence families + confidence (no site lists)
+    layers["assessment"] = A
+    verdict, score = A["level"], A["score"]
+    summary = [{"layer": "الحكم المجمّع", "text": f"{A['why']} (ثقة {({'high': 'عالية', 'medium': 'متوسطة', 'low': 'منخفضة'})[A['confidence']]}، تغطية الأدلة {A['coverage']:.0%})",
+                "level": {"Safe": "good", "Unknown": "info", "Suspicious": "warn", "Dangerous": "bad"}[verdict]}] + summary
     layers["intent"] = intent.assess(layers["intent"], verdict)      # intent is separate from risk and needs evidence
     evidence = []
     for name in ("url", "lookalike", "content", "visual", "infra"):

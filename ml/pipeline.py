@@ -1496,27 +1496,13 @@ def predict_url(url):
                                                               FEATURE_NAMES) if m.get("v2") else _explain(X, m)),
                    evidence=_evidence(url, feats, m["find_domain"]))
         reg = m["find_domain"](facts["host"])[0]
-        if m["trusted"] and _is_trusted(facts["host"], reg, feats, m["trusted"]):
-            n = m["meta"]["reputation"]["top_n"]
-            out["evidence"].append({"type": "domain_reputation", "observed_in": "threat_intel",
-                                    "description": f"The registered domain ({reg}) is among the {n:,} most "
-                                                   "popular domains (Tranco list) and is not a site where "
-                                                   "anyone can publish pages."})
-            if decision != "legit":
-                out["warnings"].append(f"The model said '{decision}', but domain reputation overrides it.")
-            out["decision"] = "legit"
-        elif m.get("v2") and _RANKS and decision != "phishing":
-            # v3: reputation is a model feature; the explicit "trusted domain" evidence is kept only for the very top of
-            # the list, never for multi-tenant hosts, never with hard evidence, never when the model says phishing
-            rk = _RANKS.get(reg)
-            if rk and rk <= 3000 and not _is_user_content(facts["host"], reg) and not (
-                    feats.get("is_ip") or feats.get("has_at") or feats.get("has_punycode")):
-                out["evidence"].append({"type": "domain_reputation", "observed_in": "threat_intel",
-                                        "description": f"The registered domain ({reg}) is ranked #{rk:,} in the Tranco "
-                                                       "popularity list and is not a site where anyone can publish pages."})
-                if decision != "legit":
-                    out["warnings"].append(f"The model said '{decision}', but the domain is a top-3,000 site.")
-                out["decision"] = decision = "legit"
+        # Popularity is INFORMATION, not a verdict: it is already one input of the learned model (rep_log_rank). It never overrides the model's
+        # decision; the assessment engine (hyper/analysis/assess.py) decides from independent evidence families.
+        rk = _RANKS.get(reg) if _RANKS else None
+        if rk and rk <= 3000 and not _is_user_content(facts["host"], reg):
+            out["evidence"].append({"type": "domain_reputation", "severity": "info", "observed_in": "threat_intel",
+                                    "description": f"The registered domain ({reg}) is ranked #{rk:,} in the Tranco popularity list "
+                                                   "(information only: popularity does not make a site safe)."})
         if decision == "unknown":
             out["warnings"].append("The URL alone is not enough to decide; other layers (page content, "
                                    "VirusTotal) should decide.")

@@ -116,74 +116,6 @@ def is_block_page(facts):
     return bool(t) and bool(BLOCK_PAGE_RE.search(t)) and (facts.get("text_chars") or 0) < 1500
 
 
-def infra_view(infra):
-    """Facts from the infrastructure layer that do not depend on the page body: -> (lines shown as 'checked', list of red flags)."""
-    lines, bad = [], []
-    if not infra or infra.get("status") != "ok":
-        return lines, bad
-    t, w = infra.get("tls") or {}, infra.get("whois") or {}
-    if t.get("status") == "ok":
-        org = t.get("org")
-        lines.append(f"شهادة TLS: من {t.get('issuer') or '—'} " + (f"لجهة موثّقة «{org}»" if org else "(تحقق نطاق فقط، بلا اسم جهة)")
-                     + f"، عمرها {t.get('age_days')} يوم، " + ("وتغطي هذا المضيف" if t.get("covers_host") else "ولا تغطي هذا المضيف"))
-        if not t.get("covers_host"):
-            bad.append("شهادة TLS لا تغطي المضيف")
-        if t.get("expired"):
-            bad.append("شهادة TLS منتهية")
-    if w.get("status") == "ok" and w.get("age_days") is not None:
-        lines.append(f"عمر تسجيل النطاق: {w['age_days']} يوم")
-        if w["age_days"] < 180:
-            bad.append(f"النطاق حديث التسجيل ({w['age_days']} يوم)")
-    return lines, bad
-
-
-def combined_assessment(c, G, V, reputable, infra=None):
-    """Separate results (content / link+domain) and one explicit combined verdict with what was and was not checked.
-    Never treats a block page as content, never calls an unknown domain safe, and a reputable domain is only supportive evidence: it
-    cannot override hostile evidence found in the page or the link. When the page could not be read, TLS certificate and domain age
-    (infra layer) are added; red flags there make an unknown domain Suspicious, good signs never make it Safe on their own."""
-    facts = (c or {}).get("facts") or {}
-    ok = (c or {}).get("status") == "ok" and not G.get("blocked")
-    ev = (c or {}).get("evidence") or []
-    hostile = any(e.get("severity") in ("critical", "high") for e in ev) or ((c or {}).get("score") or 0) >= 30
-    rank = {"Safe": 0, "Unknown": 1, "Suspicious": 2, "Dangerous": 3}
-    checked, missing = ["الرابط (نموذج الرابط وقواعده)"], []
-    checked.append("سمعة النطاق: " + ("ضمن أشهر 3000 نطاق وليس موقع نشر مفتوح" if reputable else "غير معروف السمعة"))
-    ilines, ibad = infra_view(infra)
-    checked.extend(ilines)
-    if ok:
-        checked.append("محتوى الصفحة (HTML والنماذج والسكربتات والنص)" + (" — من نسخة مؤرشفة" if facts.get("fetched_via") == "archive" else ""))
-    else:
-        prot = facts.get("protection")
-        tried = len(facts.get("fetch_attempts") or [])
-        why_na = "الموقع عرض صفحة حجب/تحقق بدل محتواه" if G.get("blocked") else (
-            "الموقع" + (f" (محمي بـ {prot})" if prot else "") + " رفض الفحص الآلي" + (f" بعد {tried} محاولات بملفات تعريف مختلفة" if tried > 1 else "")
-            if (c or {}).get("status") == "blocked" else "لم يُحمَّل")
-        missing.append("محتوى الصفحة: " + why_na + " — لم يُستخدم في الحكم")
-    cl, vl = (G.get("level") if ok else None), V.get("level")
-    worst = max([x for x in (cl, vl) if x and x != "Unknown"] or ["Unknown"], key=lambda k: rank[k])
-    if rank.get(worst, 1) >= 2:
-        level, why = worst, "ظهرت أدلة مقلقة في " + ("المحتوى" if cl == worst else "الرابط/النطاق") + ": الحكم الأشد هو المعتمد."
-    elif ok and cl == "Safe" and vl in ("Safe", "Unknown"):
-        level, why = "Safe", "المحتوى سليم ولا توجد مؤشرات على الرابط" + (" مع سمعة نطاق قوية." if reputable else ".")
-    elif ok and cl == "Unknown" and reputable and vl == "Safe" and not hostile:
-        level, why = "Safe", "المحتوى غير محسوم بمفرده، لكن النطاق عريق السمعة والرابط سليم ولم يُرصد أي دليل عدائي في الصفحة؛ الاعتماد هنا على السمعة وغياب الأدلة، وليس على المحتوى وحده."
-    elif not ok and reputable and vl == "Safe" and not ibad:
-        level, why = "Safe", "على مستوى الرابط والنطاق فقط: نطاق عريق السمعة بلا مؤشرات على الرابط" + (" وشهادة TLS سليمة." if any(x.startswith("شهادة TLS") for x in ilines) else ".") + " المحتوى لم يُفحص."
-    elif not ok and not reputable and ibad:
-        level, why = "Suspicious", "المحتوى لم يُفحص، والنطاق غير معروف السمعة، وفحص البنية وجد: " + "؛ ".join(ibad) + "."
-    else:
-        level, why = "Unknown", "الأدلة المتاحة لا تكفي لحكم موثوق" + ("" if ok else " (المحتوى لم يُفحص والنطاق غير معروف السمعة)") + "."
-        if not ok and not reputable and ilines:
-            why += " مؤشرات البنية (الشهادة وعمر النطاق) لا تُنذر بخطر، لكنها لا تكفي لوصفه «آمنًا»: صفحات التصيد قد تحجب أدوات الفحص أيضًا."
-    if level == "Safe":
-        score = min(V.get("score", 0), G.get("score", 0) if ok else 99, 29)
-    else:
-        lo, hi = RANGES[level]
-        score = max(lo, min(hi, max([x for x in ((G.get("score") if ok else None), V.get("score")) if x is not None] or [0])))
-    return {"level": level, "score": score, "why": why, "checked": checked, "missing": missing, "content_checked": ok}
-
-
 def content_gauge(c):
     """Verdict level + score for the PAGE CONTENT result only (content-only model + rule evidence; no URL/domain information)."""
     if (c or {}).get("status") != "ok":
@@ -193,9 +125,7 @@ def content_gauge(c):
     dec = po["decision"] if po else None
     crit = any(e.get("severity") == "critical" for e in c.get("evidence") or [])
     high = any(e.get("severity") in ("critical", "high") for e in c.get("evidence") or [])
-    if c.get("trusted_host") and not high and rules < 30:
-        level = "Safe"                      # served from the brand's own HTTPS sign-in host, nothing hostile in code or behaviour
-    elif crit or rules >= 60 or dec == "phishing":
+    if crit or rules >= 60 or dec == "phishing":
         level = "Dangerous" if (crit or rules >= 60 or (prob or 0) >= 0.7) else "Suspicious"
     elif rules >= 30 or (dec is None and (prob or 0) >= 0.5):
         level = "Suspicious"
@@ -218,9 +148,6 @@ def content_gauge(c):
     elif no_capture:
         note = (f"احتمال النموذج مرتفع ({round((prob or 0) * 100)}%) لأن الصفحة تقلّد علامة/تصميم معروف، لكنها لا تحتوي حقل كلمة مرور ولا نموذجًا لجمع بيانات "
                 "ولا سلوكًا عدائيًا، فلا يوجد ما يسرق بيانات المستخدم. صُنّفت «مشبوه» لا «خطر» حتى يظهر دليل على جمع بيانات أو خداع.")
-    if c.get("trusted_host") and level == "Safe":
-        note = (f"الحكم «آمن» مبني على أن الصفحة تُخدَّم من عنوان تسجيل الدخول الرسمي لـ {c['trusted_host']} عبر HTTPS مع غياب أي دليل عدائي. "
-                f"احتمال النموذج الخام ({round((prob or 0) * 100)}%) يعكس أن صفحات الدخول تشبه صفحات التصيد في بنيتها ولا يعني خطرًا هنا.")
     if bool(facts.get("js_shell")) and level == "Unknown":
         note += (" سبب نقص الأدلة: الصفحة «قشرة JavaScript» (HTML الأصلي يكاد يخلو من المحتوى لأن الصفحة تُبنى بالجافاسكربت)، "
                  "والتحليل هنا يعتمد على HTML الثابت فقط، لذلك لا يمكن الحكم على ما تعرضه بعد التشغيل.")

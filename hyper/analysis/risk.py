@@ -38,7 +38,7 @@ def combine(url_layer, content, infra, vt, intel, lookalike=None, fusion=None, v
             score += 15
             why.append(("نموذج الرابط", f"غير متأكد ({p:.0%})", "warn"))
         else:
-            why.append(("نموذج الرابط", "سليم" + (" — دومين موثوق" if trusted else f" ({p:.0%})"), "good"))
+            why.append(("نموذج الرابط", "سليم" + f" ({p:.0%})", "good"))
     if url_ev & HARD_URL_EVIDENCE:
         score += 15
 
@@ -117,9 +117,7 @@ def combine(url_layer, content, infra, vt, intel, lookalike=None, fusion=None, v
     if len(agreeing) >= 3:
         score += 10
         why.append(("تعدد الطبقات", "عدة مصادر مستقلة تتفق على الخطر: " + "، ".join(agreeing), "bad"))
-    if trusted and not (url_ev & HARD_URL_EVIDENCE) and not hard_page and not vt_bad and not (intel or {}).get("hits"):
-        verdict = "Safe"
-    elif score >= 70:
+    if score >= 70:
         verdict = "Dangerous"
     elif score >= 40:
         verdict = "Suspicious"
