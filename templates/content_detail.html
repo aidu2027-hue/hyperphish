@@ -2,15 +2,15 @@
 {% block title %}تحليل محتوى #{{ s.id }}{% endblock %}{% block heading %}تحليل محتوى الصفحة #{{ s.id }}{% endblock %}
 {% block body %}
 {% set f = c.get('facts', {}) %}{% set po = c.get('page_only') %}{% set m = c.get('model') or {} %}
-<div class="card"><div class="hero">{{ gauge(G.score, G.level) }}
-<div class="info"><div class="row">{{ verdict(G.level) }}<span class="chip">تحليل محتوى الصفحة فقط</span></div>
+<div class="card"><div class="hero">{{ gauge(A.score, A.level) }}
+<div class="info"><div class="row">{{ verdict(A.level) }}<span class="chip">الحكم المجمّع: المحتوى + الرابط + النطاق</span></div>
 <div class="host mt-s">{{ s.host }}</div><p class="mono small muted" style="word-break:break-all">{{ s.url }}</p>
-{% if G.prob is not none %}<p class="small mt-s">احتمال التصيد من المحتوى: <b>{{ G.prob|pct }}</b> (تقدير نموذج، وليس ضمانًا)</p>{% endif %}
-<p class="small muted">{{ G.score_note }}</p></div>
+<p class="small mt-s">{{ A.why }}</p>
+<p class="small muted">المحتوى وحده: <b>{% if A.content_checked %}{{ G.label }}{% if G.prob is not none %} (احتمال التصيد {{ G.prob|pct }}){% endif %}{% else %}لم يُفحص{% endif %}</b> · الرابط والنطاق وحدهما: <b>{{ LV[V.level] }}</b></p></div>
 <div class="actions"><a class="btn ghost" href="{{ url_for('pages.url_detail', scan_id=s.id) }}">{{ icon('link') }}تحليل الرابط</a></div></div>
-{{ levelbar(G.level) }}
+{{ levelbar(A.level) }}
 <h3 class="mt">{{ icon('code') }}الصفحة المفحوصة</h3>
-<p class="small muted">هذه النتيجة تخص <b>محتوى الصفحة فقط</b> (HTML والنماذج والسكربتات والنص). لا تستخدم نتيجة تحليل الرابط، والاستثناء الوحيد: التحقق من أن الصفحة تُخدَّم من عنوان تسجيل دخول رسمي لعلامة معروفة (قائمة قصيرة محددة بالمضيف الكامل). <a href="{{ url_for('pages.scan_detail', scan_id=s.id) }}">عرض التحليل الكامل متعدد الطبقات</a> · <a href="{{ url_for('pages.content') }}">تحليل صفحة أخرى</a></p></div>
+<p class="small muted">الحكم أعلاه يجمع ثلاث نتائج منفصلة معروضة بالتفصيل تحته: <b>المحتوى</b> (HTML والنماذج والسكربتات والنص)، <b>الرابط</b>، <b>النطاق وسمعته</b>. إن منع الموقع الفحص الآلي يُكتفى بالنتيجتين الأخيرتين مع شهادة TLS وعمر النطاق، ويُكتب صراحةً ما لم يُفحص. المحتوى وحده لا يستخدم نتيجة الرابط، والاستثناء الوحيد: التحقق من أن الصفحة تُخدَّم من عنوان تسجيل دخول رسمي لعلامة معروفة (قائمة قصيرة محددة بالمضيف الكامل). <a href="{{ url_for('pages.scan_detail', scan_id=s.id) }}">عرض التحليل الكامل متعدد الطبقات</a> · <a href="{{ url_for('pages.content') }}">تحليل صفحة أخرى</a></p></div>
 
 <div class="card mt"><div class="row"><h3 style="margin:0">{{ icon('layers') }}الحكم المجمّع وما تم فحصه</h3>{{ verdict(A.level) }}<b class="end">{{ A.score }}/100</b></div>
 <p class="mt-s">{{ A.why }}</p>
@@ -22,7 +22,7 @@
 <p class="small muted mt-s">{{ V.recommendation }}</p>
 <p class="small"><a href="{{ url_for('pages.scan_detail', scan_id=s.id) }}">عرض التحليل الكامل متعدد الطبقات</a></p></div>
 {% if f.get('fetched_via') == 'archive' %}<div class="card mt"><p class="small"><b>تنبيه:</b> الموقع يمنع الفحص الآلي، فحُلِّلت <b>نسخة مؤرشفة</b> منه بتاريخ {{ f.archive_date }}. قد تختلف عن الصفحة الحية الآن، ولذلك لا نمنحها وضع «موقع رسمي موثوق».</p></div>
-{% elif f.get('fetched_via') == 'browser-headers' %}<div class="card mt"><p class="small muted">الموقع رفض الطلب الآلي البسيط وقُبل بعد إرسال ترويسات متصفح كاملة؛ التحليل على الصفحة الحية.</p></div>{% endif %}
+{% elif f.get('fetched_via') in ('browser-headers', 'mobile-browser', 'text-browser') %}<div class="card mt"><p class="small muted">الطلب الأول رُفض أو رجع بصفحة فارغة؛ جُلبت الصفحة الحية بملف تعريف عميل آخر ({{ {'browser-headers': 'ترويسات متصفح كاملة', 'mobile-browser': 'متصفح جوال', 'text-browser': 'متصفح نصي'}[f.fetched_via] }}).</p></div>{% endif %}
 {% if c.status != 'ok' or G.blocked %}
 <div class="card mt"><h3>{{ icon('alert') }}لا يمكن تحليل المحتوى</h3>
 <p>{{ c.reason or c.verdict or 'الموقع عرض صفحة حجب أو تحقق (CAPTCHA / منع الروبوتات) بدل محتواه الحقيقي، فلا تُحتسب كمحتوى للموقع ولا كدليل على سلامته.' }}</p><p class="small muted">لا يُصدَر حكم عن محتوى لم يُحمَّل؛ جرّب رابطًا آخر أو أعد المحاولة لاحقًا. تحليل الرابط وحده متاح من الزر أعلاه.</p></div>
@@ -39,7 +39,7 @@
   <p class="small muted">المُجمِّع الكامل غير متاح لهذه الصفحة؛ يُعرض نموذج المحتوى الأساسي فقط.</p>
 {% else %}<p class="muted">نموذج المحتوى غير متاح؛ الحكم من قواعد الأدلة فقط ({{ c.verdict }}، {{ c.score }} نقطة).</p>{% endif %}
 {% if (f.text_chars or 0) < 150 %}<p class="small" style="color:var(--bad)">النص الظاهر في الصفحة قليل جدًا ({{ f.text_chars or 0 }} حرف)؛ الحكم أقل موثوقية. قد تكون الصفحة معتمدة على JavaScript أو فارغة.</p>{% endif %}
-<p class="small muted">أدلة القواعد: {{ c.verdict }} ({{ c.score }} نقطة).</p></div>
+<p class="small muted">أدلة القواعد: {{ c.verdict }} ({{ c.score }} نقطة).</p><p class="small muted">{{ G.score_note }}</p></div>
 
 <div class="card"><h3>{{ icon('layers') }}ماذا رصدنا في الصفحة</h3>
 <dl class="kv small"><dt>العنوان</dt><dd>{{ f.title or '—' }}</dd><dt>الرابط النهائي</dt><dd class="mono" style="word-break:break-all">{{ f.final_url }}</dd>

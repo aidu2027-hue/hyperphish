@@ -65,6 +65,11 @@ def scan(raw_url, source="manual", with_vt=True, with_infra=True):
         layers["content"] = f_content.result()
         layers["infra"] = f_infra.result() if f_infra else {"layer": "infra", "status": "skipped", "evidence": []}
         layers["vt"] = f_vt.result() if f_vt else {"layer": "virustotal", "status": "skipped", "note": "not requested"}
+    cf0 = layers["content"].get("facts", {})
+    if not with_infra and (layers["content"].get("status") != "ok" or cf0.get("js_shell")) and not content.is_internal_host(host):
+        # the page body could not be read (refused / unreachable / empty JavaScript shell): collect the evidence that does not depend on it
+        # (TLS certificate, domain age, DNS) so the verdict is not just "no data"
+        layers["infra"] = infra.analyze(host, reg, p.scheme)
     layers["intent"] = intent.analyze(url, layers["url"], layers["content"])
     layers["content"].pop("page_text", None)                  # used by the intent model only; not stored
     cf = layers["content"].get("facts", {})

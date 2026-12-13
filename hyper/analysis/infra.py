@@ -118,6 +118,7 @@ def tls_certificate(host, port=443):
         "status": "ok",
         "issuer": name_attr(cert.issuer, NameOID.ORGANIZATION_NAME) or name_attr(cert.issuer, NameOID.COMMON_NAME),
         "subject": name_attr(cert.subject, NameOID.COMMON_NAME),
+        "org": name_attr(cert.subject, NameOID.ORGANIZATION_NAME),        # set on OV/EV certificates (the CA verified the organisation); empty on DV
         "not_before": nb.isoformat(), "not_after": na.isoformat(),
         "age_days": (now - nb).days, "validity_days": (na - nb).days,
         "expired": now > na, "san_count": len(san), "covers_host": covers,

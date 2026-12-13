@@ -123,7 +123,7 @@ class PlatformTests(unittest.TestCase):
         loc = r.headers["Location"]
         self.assertRegex(loc, r"/content/\d+$")                   # NOT /scan/<id>
         page = self.c.get(loc).get_data(as_text=True)
-        self.assertIn("محتوى الصفحة فقط", page)
+        self.assertIn("الحكم المجمّع: المحتوى + الرابط + النطاق", page)
         self.assertIn('class="gauge', page)
         self.assertIn("الأدلة وسبب كل مؤشر", page)
         sid = int(loc.rsplit("/", 1)[1])

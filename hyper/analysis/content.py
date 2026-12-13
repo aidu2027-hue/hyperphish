@@ -10,6 +10,8 @@ import hashlib
 import ipaddress
 import re
 import socket
+import threading
+import time
 from urllib.parse import urljoin, urlparse
 
 import requests
@@ -126,6 +128,51 @@ BROWSER_HEADERS = {
 }
 
 
+MOBILE_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "Accept-Language": "en-US,en;q=0.9",
+    "Upgrade-Insecure-Requests": "1",
+}
+TEXT_HEADERS = {"User-Agent": "Lynx/2.9.0 libwww-FM/2.14 SSL-MM/1.4.1 OpenSSL/3.0.2", "Accept": "text/html, text/plain;q=0.9, */*;q=0.1", "Accept-Language": "en"}
+# client profiles tried (honest browser/text-browser identities, no crawler impersonation, no CAPTCHA solving) when the first request is refused
+PROFILES = (("browser-headers", BROWSER_HEADERS), ("mobile-browser", MOBILE_HEADERS), ("text-browser", TEXT_HEADERS))
+FETCH_BUDGET = 30            # seconds for ALL attempts of one page (the serverless function limit is 60 s)
+_ctx = threading.local()
+
+WAF_HEADERS = (("cf-mitigated", "Cloudflare"), ("cf-ray", "Cloudflare"), ("x-amzn-waf-action", "AWS WAF"), ("x-sucuri-id", "Sucuri"), ("x-iinfo", "Imperva"),
+               ("x-datadome", "DataDome"), ("x-px-", "PerimeterX"), ("x-akamai", "Akamai"), ("akamai-grn", "Akamai"))
+
+
+def _waf(headers):
+    """Name of the protection layer that answered (from response headers), or ''. Only used to explain a refusal to the person."""
+    low = {k.lower(): v for k, v in (headers or {}).items()}
+    for key, name in WAF_HEADERS:
+        if name and any(k == key or k.startswith(key) for k in low):
+            return name
+    srv = (low.get("server") or "").lower()
+    for token, name in (("cloudflare", "Cloudflare"), ("akamaighost", "Akamai"), ("incapsula", "Imperva"), ("awselb", "AWS"), ("sucuri", "Sucuri")):
+        if token in srv:
+            return name
+    return ""
+
+
+def _left():
+    d = getattr(_ctx, "deadline", None)
+    return 999 if d is None else d - time.time()
+
+
+def _words(html):
+    try:
+        return len(re.sub(r"\s+", " ", BeautifulSoup(html or "", "html.parser").get_text(" ")).split())
+    except Exception:
+        return 0
+
+
+def last_attempts():
+    """What the most recent fetch_resilient call on this thread tried: [{'via': name, 'status': code}, ...]."""
+    return list(getattr(_ctx, "attempts", []))
+
+
 def _looks_blocked(code, html):
     """True when the server refused an automated client (status or a WAF / bot-check page) instead of serving the real page."""
     if code in (401, 403, 406, 429, 451, 503):
@@ -157,23 +204,54 @@ def _wayback(url):
 
 
 def fetch_resilient(url):
-    """Direct fetch; if the server blocks automated clients, retry with a full browser header set, then fall back to an archived copy.
-    -> (final_url, status, html, chain, via, archive_date). via: direct | browser-headers | archive | blocked."""
-    final, code, html, chain = fetch(url)
-    if not _looks_blocked(code, html):
-        return final, code, html, chain, "direct", None
+    """Direct fetch; if the server refuses (or returns an empty JavaScript shell), retry with other client profiles (full desktop browser headers,
+    a mobile browser, a text browser), then fall back to an archived copy. All attempts share one time budget.
+    -> (final_url, status, html, chain, via, archive_date). via: direct | browser-headers | mobile-browser | text-browser | archive | blocked."""
+    _ctx.deadline, _ctx.attempts = time.time() + FETCH_BUDGET, []
     try:
-        f2, c2, h2, ch2 = fetch(url, headers=BROWSER_HEADERS)
-        if not _looks_blocked(c2, h2):
-            return f2, c2, h2, ch2, "browser-headers", None
+        return _fetch_resilient(url)
+    finally:
+        _ctx.deadline = None
+
+
+def _try(url, name, headers):
+    try:
+        r = fetch(url, headers=headers)
     except BlockedTarget:
         raise
     except Exception:
-        pass
-    arc = _wayback(final or url)
-    if arc:
-        su, ac, ah, date = arc
-        return final, 200, ah, chain + [{"url": su, "status": ac, "archive": True}], "archive", date
+        _ctx.attempts.append({"via": name, "status": "error"})
+        return None
+    _ctx.attempts.append({"via": name, "status": r[1]})
+    return r
+
+
+def _fetch_resilient(url):
+    final, code, html, chain = fetch(url)
+    _ctx.attempts.append({"via": "direct", "status": code})
+    if not _looks_blocked(code, html):
+        if code < 400 and html and _words(html) < 40 and len(re.findall(r"<script", html, re.I)) >= 3:      # empty JavaScript shell: another client may get readable HTML
+            best = (final, code, html, chain, "direct", _words(html))
+            for name, hd in PROFILES[1:]:
+                if _left() < 5:
+                    break
+                r = _try(url, name, hd)
+                if r and not _looks_blocked(r[1], r[2]) and r[1] < 400 and _words(r[2]) > max(2 * best[5], 40):
+                    best = (r[0], r[1], r[2], r[3], name, _words(r[2]))
+            return best[0], best[1], best[2], best[3], best[4], None
+        return final, code, html, chain, "direct", None
+    for name, hd in PROFILES:
+        if _left() < 5:
+            break
+        r = _try(url, name, hd)
+        if r and not _looks_blocked(r[1], r[2]):
+            return r[0], r[1], r[2], r[3], name, None
+    if _left() > 6:
+        arc = _wayback(final or url)
+        _ctx.attempts.append({"via": "archive", "status": "found" if arc else "none"})
+        if arc:
+            su, ac, ah, date = arc
+            return final, 200, ah, chain + [{"url": su, "status": ac, "archive": True}], "archive", date
     return final, code, html, chain, "blocked", None
 
 
@@ -186,8 +264,14 @@ def fetch(url, html_only=False, headers=None):
         host = urlparse(current).hostname or ""
         if is_internal_host(host):
             raise BlockedTarget(f"{host} يشير إلى عنوان داخلي")
-        r = session.get(current, headers=headers or {"User-Agent": UA}, timeout=TIMEOUT, allow_redirects=False, stream=True)
+        r = session.get(current, headers=headers or {"User-Agent": UA}, timeout=max(3, min(TIMEOUT, _left())), allow_redirects=False, stream=True)
         chain.append({"url": current, "status": r.status_code})
+        if r.status_code >= 400:
+            waf, srv = _waf(r.headers), (r.headers.get("Server") or "")[:40]
+            if waf:
+                chain[-1]["waf"] = waf
+            if srv:
+                chain[-1]["server"] = srv
         if r.is_redirect or r.status_code in (301, 302, 303, 307, 308):
             nxt = r.headers.get("Location")
             r.close()
@@ -241,11 +325,15 @@ def analyze(url, find_domain):
     f = out["facts"]
     f.update(final_url=final_url, http_status=code, redirects=len(chain) - 1, redirect_chain=chain,
              cross_domain_redirect=bool(start_reg and page_reg and start_reg != page_reg), html_bytes=len(html))
-    f.update(fetched_via=via, archive_date=archive_date)
+    f.update(fetched_via=via, archive_date=archive_date, fetch_attempts=last_attempts())
+    waf = next((h.get("waf") for h in reversed(chain) if isinstance(h, dict) and h.get("waf")), "")
+    if waf:
+        f["protection"] = waf
     if via == "blocked":
+        tried = "، ".join(f"{a['via']}:{a['status']}" for a in f["fetch_attempts"])
         out.update(status="blocked", verdict="الموقع يمنع الفحص الآلي",
-                   reason=f"الموقع رفض الوصول الآلي (HTTP {code}) حتى مع ترويسات متصفح كاملة، ولا توجد نسخة مؤرشفة. "
-                          "لم يُحكم على المحتوى؛ الحكم المجمّع أعلاه مبني على الرابط والنطاق والاستخبارات.")
+                   reason=f"الموقع{' (محمي بـ ' + waf + ')' if waf else ''} رفض الوصول الآلي (HTTP {code}) حتى بعد تجربة ملفات تعريف عميل متعددة ({tried}) ولا توجد نسخة مؤرشفة. "
+                          "لم يُحكم على المحتوى؛ الحكم المجمّع أعلاه مبني على الرابط والنطاق وشهادة TLS وعمر النطاق والاستخبارات.")
         return out
     if code >= 400 or len(html) < 200:
         out.update(status="unavailable", verdict="تعذّر الوصول للموقع",
@@ -425,8 +513,10 @@ def analyze(url, find_domain):
     # ---- the page is served from the brand's own sign-in host and nothing in it (static or dynamic) is hostile
     if via == "archive":
         add("archived_copy", "info", f"الموقع يمنع الفحص الآلي، فحُلِّلت نسخة مؤرشفة منه بتاريخ {archive_date}؛ قد تختلف عن الصفحة الحية الآن.", 0)
-    elif via == "browser-headers":
-        add("browser_headers_needed", "info", "الموقع رفض الطلب الآلي البسيط وقُبل بعد إرسال ترويسات متصفح كاملة.", 0)
+    elif via in ("browser-headers", "mobile-browser", "text-browser"):
+        add("browser_headers_needed", "info", {"browser-headers": "الموقع رفض الطلب الآلي البسيط وقُبل بعد إرسال ترويسات متصفح كاملة.",
+                                              "mobile-browser": "الطلب الأول رُفض أو رجع بصفحة فارغة؛ حُصل على الصفحة بملف تعريف متصفح جوال.",
+                                              "text-browser": "الطلب الأول رُفض أو رجع بصفحة فارغة؛ حُصل على الصفحة بملف تعريف متصفح نصي."}[via], 0)
     trusted = None if via == "archive" else trust_decision(final_url, ((out.get("dynamic") or {}).get("summary") or {}).get("final_url"), ev, score)
     if trusted:
         add("official_identity_host", "info", f"الصفحة تُخدَّم من عنوان تسجيل الدخول الرسمي لـ {trusted} (HTTPS)، "
