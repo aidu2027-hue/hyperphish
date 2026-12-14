@@ -132,7 +132,17 @@ _CRON = {"t": 0}
 def cron_feeds():
     """Daily threat-feed refresh (Vercel Cron). Harmless if called by anyone: at most once per hour."""
     import time as _t
+    from datetime import datetime, timedelta, timezone
     if _t.time() - _CRON["t"] < 3600:
+        return {"status": "skipped"}
+    # The in-memory guard is per serverless instance; the shared database makes the one-hour limit global.
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=1)).strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        recent = db.one("SELECT 1 AS x FROM feed_runs WHERE started_at>? LIMIT 1", (cutoff,))
+    except Exception:
+        recent = None
+    if recent:
+        _CRON["t"] = _t.time()
         return {"status": "skipped"}
     _CRON["t"] = _t.time()
     return {k: feeds.refresh(k).get("status") for k in list(feeds.FEEDS)}

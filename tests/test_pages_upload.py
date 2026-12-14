@@ -77,6 +77,24 @@ class Uploads(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertFalse(os.path.exists("/tmp/PWNED_BY_TEST"))
 
+    def test_dashboard_shows_serving_url_model_not_stale_v2(self):
+        html = self.c.get("/dashboard").get_data(as_text=True)
+        self.assertIn("url-v4", html)
+        self.assertNotIn("url-v2.0", html)
+        self.assertNotIn("Tranco أعلى", html)
+        self.assertNotIn("داخل المتصفح ثم فحص الرابط", html)
+        # the lab page keeps its V1-vs-V2 history table without breaking
+        self.assertEqual(self.c.get("/lab").status_code, 200)
+        self.assertEqual(self.c.get("/settings").status_code, 200)
+
+    def test_cron_feeds_is_throttled_globally_by_the_database(self):
+        db.execute("INSERT INTO feed_runs(source,started_at,status) VALUES(?,?,?)", ("openphish", db.now(), "ok"))
+        from hyper.web import pages
+        pages._CRON["t"] = 0
+        with mock.patch.object(pages.feeds, "refresh", side_effect=AssertionError("must not refresh")):
+            r = self.c.get("/cron/feeds")
+        self.assertEqual(r.get_json(), {"status": "skipped"})
+
     @unittest.skipUnless(qr_an.available(), "zxing-cpp not installed")
     def test_qr_image_decodes_and_link_is_scanned_automatically(self):
         fx = os.path.join(ROOT, "tests", "fixtures", "qr", "code0.png")

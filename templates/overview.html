@@ -31,9 +31,12 @@
   <dl class="kv"><dt>النموذج</dt><dd class="mono">{{ model.model }} · {{ model.version }}</dd>
   <dt>ROC-AUC (اختبار)</dt><dd><b>{{ '%.4f'|format(model.test.roc_auc) }}</b></dd>
   <dt>PR-AUC (اختبار)</dt><dd>{{ '%.4f'|format(model.test.pr_auc) }}</dd>
-  <dt>نسبة الحسم</dt><dd>{{ model.coverage|pct }}</dd>
+  {% if model.coverage is not none %}<dt>نسبة الحسم</dt><dd>{{ model.coverage|pct }}</dd>
   <dt>الدقة عند الحسم</dt><dd>{{ model.decided.accuracy|pct }}</dd>
-  <dt>السمعة</dt><dd>Tranco أعلى {{ model.reputation }}</dd></dl>
+  {% else %}<dt>Precision / Recall</dt><dd>{{ model.test.precision|pct }} / {{ model.test.recall|pct }}</dd>
+  <dt>FPR (إنذار خاطئ)</dt><dd>{{ model.test.fpr|pct }}</dd>{% endif %}
+  {% if model.reputation %}<dt>السمعة</dt><dd>Tranco أعلى {{ model.reputation }}</dd>
+  {% elif model.reputation_as_feature %}<dt>السمعة</dt><dd>ميزة داخل النموذج (ترتيب Tranco)، ولا تجعل الموقع «آمنًا» وحدها</dd>{% endif %}</dl>
   <div class="bar mt"><i style="width:{{ (model.test.roc_auc*100)|round(1) }}%"></i></div>
   <p class="small muted mt-s">مجموعة اختبار مقفلة: دومينات لم يرها النموذج أثناء التدريب.</p>
   {% else %}<p class="muted">ملفات النموذج غير موجودة.</p>{% endif %}</div>
@@ -50,19 +53,19 @@
 
 <div class="card mt"><h3>{{ icon('layers') }}حالة مكونات المنصة</h3>
 <div class="tbl"><table><tr><th>المكوّن</th><th>الحالة</th><th>ما يفعله الآن</th></tr>
-<tr><td>نموذج الروابط + سمعة الدومين</td><td>{{ status('model') }}</td><td>نموذج هجين مدرَّب بالفريق، مُعايَر، بقرار ثلاثي (تصيد / سليم / غير متأكد)</td></tr>
+<tr><td>نموذج الروابط + سمعة الدومين</td><td>{{ status('model') }}</td><td>نموذج هجين مدرَّب بالفريق (url-v4)، مُعايَر، بقرار ثلاثي (تصيد / سليم / غير متأكد)؛ السمعة ميزة داخل النموذج لا حكم «آمن»</td></tr>
 <tr><td>كشف تقليد الدومين (Typosquatting / Homoglyph)</td><td>{{ status('built') }}</td><td>مسافة تحرير + حروف متشابهة الشكل + punycode مقابل العلامات وأشهر المواقع</td></tr>
 <tr><td>البنية التحتية + Certificate Transparency</td><td>{{ status('built') }}</td><td>DNS، RDAP (عمر الدومين)، شهادة TLS، مالك الـ IP، سجلات crt.sh</td></tr>
 <tr><td>استخبارات التهديدات</td><td>{{ status('built') }}</td><td>OpenPhish + Phishing.Database مع تحديث تلقائي كل 6 ساعات</td></tr>
-<tr><td>تحليل البريد (EML)</td><td>{{ status('built') }}</td><td>SPF / DKIM / DMARC حقيقي، الانتحال، المرفقات، الروابط عبر محرك الفحص</td></tr>
-<tr><td>تحليل الملفات + YARA</td><td>{{ status('built') }}</td><td>تحليل ساكن (PE / Office / PDF / سكربت / أرشيف) — لا يتم تشغيل أي ملف</td></tr>
-<tr><td>QR (Quishing)</td><td>{{ status('built') }}</td><td>فك الرمز داخل المتصفح ثم فحص الرابط بالمحرك الكامل</td></tr>
-<tr><td>الحوادث، الحملات، خريطة التهديدات، الصيد، المستخدمون، STIX/CSV، REST API</td><td>{{ status('built') }}</td><td>مخزنة في قاعدة البيانات المحلية</td></tr>
+<tr><td>تحليل البريد (EML)</td><td>{{ status('model') }}</td><td>نموذج نص مدرَّب (email-v2، 6 مصادر) + SPF / DKIM / DMARC حقيقي، الانتحال، المرفقات، الروابط عبر محرك الفحص</td></tr>
+<tr><td>تحليل الملفات + YARA</td><td>{{ status('model') }}</td><td>تحليل ساكن (PE / Office / PDF / سكربت / أرشيف) + نموذجا خصائص ساكنة مدرَّبان على EMBER2024 (PE وPDF) — لا يتم تشغيل أي ملف</td></tr>
+<tr><td>QR (Quishing)</td><td>{{ status('built') }}</td><td>فك الصورة على الخادم (zxing) ثم فحص الرابط داخل الرمز بالمحرك الكامل؛ لا نموذج مستقل للـ QR</td></tr>
+<tr><td>الحوادث، الحملات، خريطة التهديدات، الصيد، المستخدمون، STIX/CSV، REST API</td><td>{{ status('built') }}</td><td>مخزنة في قاعدة البيانات السحابية (Turso)</td></tr>
 <tr><td>نموذج المحتوى المدرَّب + SHAP</td><td>{{ status('model') }}</td><td>16 خاصية من هيكل الصفحة، أشجار معززة مدرّبة بالفريق، شرح SHAP لكل فحص — <a href="{{ url_for('pages.lab') }}">مختبر النماذج</a></td></tr>
 <tr><td>الدمج المتعلَّم + Conformal Prediction</td><td>{{ status('model') }}</td><td>دمج الرابط والمحتوى بانحدار لوجستي، وقرار «غير محسوم» بضمان تغطية 95%</td></tr>
 <tr><td>الاختبارات الهجومية (Adversarial)</td><td>{{ status('built') }}</td><td>هجوم الصفحة المنسوخة وتعديلات الروابط — النتائج في مختبر النماذج</td></tr>
 <tr><td>أدلة السلوك في الصفحة</td><td>{{ status('built') }}</td><td>تسريب البيانات، النماذج الخارجية، التحويلات، iframe مخفي، JS مموّه</td></tr>
-<tr><td>هدف الهجوم + المساعد الذكي</td><td>{{ status('proto') }}</td><td>قواعد على الأدلة؛ نموذج لغوي محلي (Ollama) اختياري</td></tr>
+<tr><td>هدف الهجوم + المساعد الذكي</td><td>{{ status('proto') }}</td><td>قواعد على الأدلة + رؤوس نصية مدرَّبة (دفع / رمز تحقق) تعمل كتقدير مساعد؛ نموذج لغوي محلي (Ollama) اختياري</td></tr>
 <tr><td>Computer Vision / OCR / Visual Brand</td><td>{{ status('plan') }}</td><td>قيد التدريب — لا تُعرض أي نتائج لها حتى تكتمل وتُختبر</td></tr>
 </table></div></div>
 {% endblock %}

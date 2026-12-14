@@ -18,18 +18,35 @@ def analyze(url):
 
 
 def model_info():
+    """Metadata of the URL model that is actually serving (newest version present), plus history from V2."""
     import json
-    path = os.path.join(config.ROOT, "ml", "models", "url", "v2", "metadata.json")
-    if not os.path.exists(path):
-        path = os.path.join(config.ROOT, "ml", "models", "url", "v1", "metadata.json")
-    if not os.path.exists(path):
+
+    def load(v):
+        path = os.path.join(config.ROOT, "ml", "models", "url", v, "metadata.json")
+        if not os.path.exists(path):
+            return None
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+
+    cur = None
+    for v in ("v4", "v3", "v2", "v1"):
+        cur = load(v)
+        if cur:
+            cur_v = v
+            break
+    if not cur:
         return None
-    m = json.load(open(path, encoding="utf-8"))
+    hist = load("v2") or {}
+    rep = cur.get("reputation", {}) or {}
+    ev = cur.get("evaluation", {}) or {}
     return {
-        "version": m.get("model_version"), "model": m.get("model"), "trained": m.get("trained_utc"),
-        "test": m.get("test_metrics", {}), "decision": m.get("decision", {}),
-        "coverage": m.get("evaluation", {}).get("test_coverage"),
-        "decided": m.get("evaluation", {}).get("test_decided_metrics", {}),
-        "reputation": m.get("reputation", {}).get("top_n") if m.get("reputation", {}).get("enabled") else None,
-        "comparison": m.get("comparison"), "data": m.get("data"), "root_cause": m.get("root_cause_v1"),
+        "version": cur.get("model_version"), "model": cur.get("model"), "trained": cur.get("trained_utc"),
+        "test": cur.get("test_metrics", {}), "decision": cur.get("decision", {}),
+        "coverage": ev.get("test_coverage"), "decided": ev.get("test_decided_metrics", {}),
+        "reputation": rep.get("top_n") if rep.get("enabled") else None,
+        "reputation_as_feature": cur_v != "v2" and not rep.get("enabled"),
+        # V1 -> V2 comparison table (history); the serving model's own per-source results are in `per_source`
+        "comparison": hist.get("comparison") if cur_v != "v2" else cur.get("comparison"),
+        "per_source": cur.get("comparison") if cur_v != "v2" else None,
+        "data": cur.get("data"), "root_cause": hist.get("root_cause_v1") or cur.get("root_cause_v1"),
     }

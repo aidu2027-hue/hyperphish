@@ -25,7 +25,7 @@
 {% for u in c.analysis.urls %}<form method="post" action="{{ url_for('pages.scan') }}" onsubmit="busy(this)" class="row mt-s"><input type="hidden" name="source" value="qr"><input type="hidden" name="full" value="1"><input type="hidden" name="infra" value="1"><input type="hidden" name="vt" value="1"><input type="hidden" name="url" value="{{ u }}"><button class="btn">{{ icon('search') }}افحص الرابط: <span class="mono small trunc" style="max-width:260px">{{ u }}</span></button></form>{% endfor %}
 </div>{% endfor %}{% endif %}</div>{% endif %}
 </div>
-<div class="card"><h3>{{ icon('lock') }}كيف يعمل؟</h3><p class="small">يُفك الرمز <b>داخل متصفحك</b> (مكتبة jsQR)، ولا يُفتح الرابط. ثم يُرسل الرابط لمحرك الفحص الكامل (النموذج، تقليد الدومين، المحتوى، البنية التحتية، المصادر، VirusTotal) ويُوسم بأنه وصل عبر QR.</p>
+<div class="card"><h3>{{ icon('lock') }}كيف يعمل؟</h3><p class="small">يُفك الرمز <b>داخل متصفحك</b> (jsQR) عند المسح بالكاميرا، أو <b>على الخادم</b> (zxing) عند رفع صورة؛ ولا يُفتح الرابط أبدًا. ثم يُرسل الرابط لمحرك الفحص الكامل (النموذج، تقليد الدومين، المحتوى، البنية التحتية، المصادر، VirusTotal) ويُوسم بأنه وصل عبر QR.</p>
 <p class="small muted">Quishing: رموز QR في رسائل البريد والملصقات تُستخدم لتجاوز فلاتر الروابط ونقل الضحية للهاتف.</p></div>
 </div>
 <div class="card mt"><h3>{{ icon('clock') }}روابط وصلت عبر QR</h3><div class="tbl"><table><tr><th>#</th><th>الوقت</th><th>الرابط</th><th>الحكم</th><th>الدرجة</th></tr>
