@@ -1,0 +1,75 @@
+{
+ "name": "pe-v1",
+ "data": "EMBER2024 Win32 feature records (joyce8/EMBER2024, Apache-2.0); no binaries",
+ "n_features": 1025,
+ "splits": {
+  "train": {
+   "rows": 49982,
+   "malware": 23999
+  },
+  "val": {
+   "rows": 24979,
+   "malware": 12194
+  },
+  "test": {
+   "rows": 24998,
+   "malware": 12251
+  }
+ },
+ "validation": {
+  "n": 24979,
+  "malware": 12194,
+  "roc_auc": 0.9963,
+  "pr_auc": 0.9964,
+  "suspicious": {
+   "threshold": 0.2332,
+   "precision": 0.9494,
+   "recall": 0.9856,
+   "fpr": 0.0501
+  },
+  "malicious": {
+   "threshold": 0.8794,
+   "precision": 0.9942,
+   "recall": 0.8994,
+   "fpr": 0.005
+  }
+ },
+ "test_later_week": {
+  "n": 24998,
+  "malware": 12251,
+  "roc_auc": 0.9942,
+  "pr_auc": 0.9944,
+  "suspicious": {
+   "threshold": 0.2332,
+   "precision": 0.9322,
+   "recall": 0.979,
+   "fpr": 0.0684
+  },
+  "malicious": {
+   "threshold": 0.8794,
+   "precision": 0.9938,
+   "recall": 0.8536,
+   "fpr": 0.0051
+  }
+ },
+ "test_unseen_families_only": {
+  "n": 14590,
+  "malware": 1843,
+  "roc_auc": 0.9844,
+  "pr_auc": 0.9339,
+  "suspicious": {
+   "threshold": 0.2332,
+   "precision": 0.6654,
+   "recall": 0.9409,
+   "fpr": 0.0684
+  },
+  "malicious": {
+   "threshold": 0.8794,
+   "precision": 0.9527,
+   "recall": 0.7097,
+   "fpr": 0.0051
+  },
+  "note": "benign files plus malware whose family label is missing or absent from training (family labels are missing for many EMBER2024 malware rows)"
+ },
+ "limits": "Trained and tested on EMBER2024 features extracted by LIEF; serving features come from a pure-python parser (hyper/analysis/pe_ml.py). Both feed the same featurizer but small parser differences are possible; the serving path was only checked on a handful of local benign PE files. Class mix, time window (Sep-Nov 2024) and the VirusTotal-based labels of EMBER2024 shape every number above."
+}

@@ -11,8 +11,10 @@ from .. import config
 
 MODEL = os.path.join(config.ROOT, "ml", "models", "intent", "v1", "model.json")
 OVR_DIR = os.path.join(config.ROOT, "ml", "models", "intent", "ovr_v1")
+TEXT_DIR = os.path.join(config.ROOT, "ml", "models", "intent", "text_v2")
 _M = {}
 _OVR = {}
+_TXT = {}
 
 BANK_WORDS = ("bank", "chase", "citibank", "hsbc", "wells fargo", "online banking", "account number", "iban", "bancolombia",
               "internet banking", "e-banking", "mobile banking", "sign on to view", "routing number", "santander", "barclays")
@@ -75,6 +77,52 @@ def _ovr():
             pass
         _OVR.setdefault("_loaded", True)
     return {k: v for k, v in _OVR.items() if k != "_loaded"}
+
+
+def _text_heads():
+    """Text-only heads (ml/train_intent_text.py): they predict, from wording alone, structural intents (card fields, one-time-code fields) learned from
+    ~6k real phishing snapshots. Used ONLY when the page's own form evidence is absent, and shown as a text estimate. Only heads that passed the gate load
+    (the credential head did not: external gold AUC 0.84 < 0.85)."""
+    if not _TXT:
+        try:
+            with open(os.path.join(TEXT_DIR, "metadata.json"), encoding="utf-8") as f:
+                meta = json.load(f)
+            for name, info in (meta.get("models") or {}).items():
+                if info.get("deploy"):
+                    with open(os.path.join(TEXT_DIR, name + ".json"), encoding="utf-8") as f:
+                        m = json.load(f)
+                    m["vocab"] = {t: i for i, t in enumerate(m["terms"])}
+                    m["cv"] = info
+                    _TXT[name] = m
+        except (OSError, ValueError, KeyError):
+            pass
+        _TXT.setdefault("_loaded", True)
+    return {k: v for k, v in _TXT.items() if k != "_loaded"}
+
+
+def text_predict(title, text, url):
+    heads = _text_heads()
+    if not heads or len(text or "") < 200:
+        return {}
+    u = re.sub(r"[^a-z0-9]+", " ", (url or "").lower())
+    toks = re.findall(r"(?u)\b\w\w+\b", " ".join([title] * 2 + [text[:2000], u]).lower())
+    grams = toks + [a + " " + b for a, b in zip(toks, toks[1:])]
+    out = {}
+    for name, m in heads.items():
+        tf = {}
+        for g in grams:
+            j = m["vocab"].get(g)
+            if j is not None:
+                tf[j] = tf.get(j, 0) + 1
+        if not tf:
+            continue
+        vals = {j: (1 + math.log(c)) * m["idf"][j] for j, c in tf.items()}
+        norm = math.sqrt(sum(v * v for v in vals.values()))
+        z = m["intercept"] + sum(m["coef"][j] * v / norm for j, v in vals.items())
+        p = 1 / (1 + math.exp(-z))
+        out[name] = {"prob": round(p, 3), "threshold": m["threshold"], "hit": p >= m["threshold"], "cv_f1": m["cv"].get("cv_f1"),
+                     "cv_precision": m["cv"].get("cv_precision"), "cv_recall": m["cv"].get("cv_recall"), "positives": m["cv"].get("positives")}
+    return out
 
 
 def _doc(title, text, url, facts):
@@ -213,6 +261,21 @@ def analyze(url, url_layer, content):
                 key = "credential_theft" if goal == "credential_theft" else (
                     "crypto_theft" if _has(text, CRYPTO_WORDS) else "banking_fraud" if _has(text, BANK_WORDS) else "financial_theft")
                 why = [f"النموذج المدرَّب ({goal}) احتمال {r['prob']:.0%}"] + (["كلمات مؤثرة: " + "، ".join(r["top_terms"][:3])] if r["top_terms"] else [])
+                existing = next((l for l in out["labels"] if l["key"] == key), None)
+                if existing:
+                    existing["why"] = why + existing["why"]
+                else:
+                    out["labels"].append({"key": key, "name": LABELS[key], "why": why})
+    if (content or {}).get("status") == "ok" and _text_heads():
+        th = text_predict(facts.get("title", ""), page_text, url)
+        if th:
+            out["text_heads"] = th
+            for goal, r in th.items():
+                key = {"payment_theft": "payment_theft", "otp_theft": "otp_theft"}.get(goal)
+                structural = bool(facts.get("card_fields")) if goal == "payment_theft" else bool(facts.get("otp_fields"))
+                if not r["hit"] or structural or not key:
+                    continue
+                why = [f"تقدير نصي (نموذج النص v2): احتمال {r['prob']:.0%} من صياغة الصفحة فقط، بلا حقول مؤكِّدة في النموذج"]
                 existing = next((l for l in out["labels"] if l["key"] == key), None)
                 if existing:
                     existing["why"] = why + existing["why"]

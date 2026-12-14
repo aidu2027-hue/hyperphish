@@ -17,6 +17,9 @@
   <p class="small muted mt-s">{{ r.method }}</p></div>
 </div>
 {% set d = r.details %}
+{% if d.ml %}<div class="card mt"><h3>{{ icon('cpu') }}نموذج الخصائص الساكنة المدرَّب ({{ d.ml.model }})</h3>
+<p>احتمال أن يكون الملف ضارًا: <b>{{ (d.ml.probability * 100)|round(1) }}%</b> <span class="small muted">(حد «غير حاسم» {{ (d.ml.threshold_suspicious * 100)|round }}% · حد «ضار» {{ (d.ml.threshold_malicious * 100)|round }}%)</span></p>
+<p class="small muted">الموديل مدرَّب على خصائص ملفات EMBER2024 (بدون تشغيل أي ملف). على أسبوع اختبار لاحق لم يدخل التدريب: AUC {{ d.ml.test_auc }}، عند حد «ضار» يلتقط {{ (d.ml.test_recall_at_malicious * 100)|round }}% من الضار مع {{ (d.ml.test_fpr_at_malicious * 100)|round(1) }}% إنذار كاذب على السليم. هو دليل واحد ضمن الأدلة ولا يقرّر الحكم وحده؛ ملفات سليمة صغيرة أو غير موقّعة قد تحصل على درجة متوسطة.</p></div>{% endif %}
 {% if d.pe %}<div class="card mt"><h3>{{ icon('cpu') }}رأس برنامج Windows (PE)</h3>
 <div class="grid g3"><dl class="kv"><dt>المعمارية</dt><dd>{{ d.pe.machine }}</dd><dt>DLL</dt><dd>{{ 'نعم' if d.pe.is_dll else 'لا' }}</dd><dt>الواجهة</dt><dd>{{ d.pe.subsystem }}</dd><dt>تاريخ البناء</dt><dd>{{ d.pe.compiled or '—' }}</dd></dl>
 <div><p class="small muted">الأقسام</p><div class="tbl"><table><tr><th>الاسم</th><th>الحجم</th><th>Entropy</th></tr>{% for s in d.pe.sections %}<tr><td class="mono">{{ s.name }}</td><td>{{ s.raw|size }}</td><td style="color:{{ 'var(--bad)' if s.entropy > 7.2 else 'inherit' }}">{{ s.entropy }}</td></tr>{% endfor %}</table></div></div>

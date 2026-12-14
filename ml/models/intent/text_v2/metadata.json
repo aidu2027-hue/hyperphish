@@ -1,0 +1,53 @@
+{
+ "data": {
+  "rows": 6324,
+  "source": "nyuuzyou/phishing-snapshots (CC0), shards 0/13/27, deduplicated by domain, gold domains removed"
+ },
+ "models": {
+  "credential_theft": {
+   "positives": 1599,
+   "negatives": 4725,
+   "cv": "GroupKFold k=5 by registered domain (weak structural labels)",
+   "cv_roc_auc": 0.975,
+   "cv_average_precision": 0.9475,
+   "threshold": 0.48,
+   "cv_precision": 0.902,
+   "cv_recall": 0.874,
+   "cv_f1": 0.888,
+   "gold_external": {
+    "n": 86,
+    "positives": 50,
+    "roc_auc": 0.8411,
+    "average_precision": 0.8886,
+    "precision_at_threshold": 0.736,
+    "recall_at_threshold": 0.78,
+    "note": "gold = hand-labelled phishing pages (credential_theft vs the other labelled intents, 'unclear' excluded); trained without these domains"
+   },
+   "deploy": false
+  },
+  "payment_theft": {
+   "positives": 85,
+   "negatives": 6239,
+   "cv": "GroupKFold k=5 by registered domain (weak structural labels)",
+   "cv_roc_auc": 0.9502,
+   "cv_average_precision": 0.5417,
+   "threshold": 0.84,
+   "cv_precision": 0.796,
+   "cv_recall": 0.506,
+   "cv_f1": 0.619,
+   "deploy": true
+  },
+  "otp_theft": {
+   "positives": 121,
+   "negatives": 6203,
+   "cv": "GroupKFold k=5 by registered domain (weak structural labels)",
+   "cv_roc_auc": 0.9694,
+   "cv_average_precision": 0.801,
+   "threshold": 0.38,
+   "cv_precision": 0.821,
+   "cv_recall": 0.76,
+   "cv_f1": 0.79,
+   "deploy": true
+  }
+ }
+}

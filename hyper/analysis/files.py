@@ -9,6 +9,7 @@ and an optional VirusTotal look-up by hash (the file itself is never uploaded).
 import glob
 import hashlib
 import io
+import json
 import math
 import os
 import re
@@ -377,6 +378,47 @@ def vt_hash(sha256):
 
 
 # ---------------------------------------------------------------- main
+_ML_TH = {}
+
+
+def _ml_thresholds(kind):
+    if kind not in _ML_TH:
+        try:
+            with open(os.path.join(config.ROOT, "ml", "models", "file", kind + "_v1", "metadata.json"), encoding="utf-8") as f:
+                m = json.load(f)
+            _ML_TH[kind] = {"suspicious": m["validation"]["suspicious"]["threshold"], "malicious": m["validation"]["malicious"]["threshold"],
+                            "auc": m["test_later_week"]["roc_auc"], "fpr": m["test_later_week"]["malicious"]["fpr"], "recall": m["test_later_week"]["malicious"]["recall"]}
+        except (OSError, KeyError, ValueError):
+            _ML_TH[kind] = None
+    return _ML_TH[kind]
+
+
+def _ml(kind, data, ev, out):
+    """Trained static-feature model (EMBER2024) for PE and PDF files: one piece of evidence, never a verdict by itself.
+    Above the 'malicious' threshold (0.5% false positives on benign validation files) it counts as medium evidence; between the two thresholds it
+    is only a weak hint, because benign unsigned launchers/stubs also score there (seen on local benign files)."""
+    try:
+        if kind == "pe":
+            from . import pe_ml as mod
+        elif kind == "pdf":
+            from . import pdf_ml as mod
+        else:
+            return
+        th = _ml_thresholds("pe" if kind == "pe" else "pdf")
+        r = mod.predict(data) if th else None
+    except Exception:       # a model problem must never break file analysis
+        return
+    if not r:
+        return
+    p = r["p"]
+    out["details"]["ml"] = {"model": "pe-v1" if kind == "pe" else "pdf-v1", "probability": round(p, 4), "threshold_suspicious": th["suspicious"],
+                            "threshold_malicious": th["malicious"], "test_auc": th["auc"], "test_recall_at_malicious": th["recall"], "test_fpr_at_malicious": th["fpr"]}
+    if p >= th["malicious"]:
+        ev.append(("ml_static", "medium", f"نموذج الخصائص الساكنة المدرَّب (EMBER2024) يضع الملف ضمن الضار باحتمال {p:.0%}.", 25))
+    elif p >= th["suspicious"]:
+        ev.append(("ml_static", "low", f"نموذج الخصائص الساكنة يرى الملف غير حاسم (احتمال {p:.0%}، أقل من حد الضار)؛ ملفات سليمة صغيرة قد تصل لهذه الدرجة.", 5))
+
+
 def analyze(data, filename="file", depth=0, vt_lookup=True):
     data = data[:MAX_BYTES]
     name = os.path.basename(filename or "file")[:200]
@@ -425,6 +467,7 @@ def analyze(data, filename="file", depth=0, vt_lookup=True):
                 ev.append(("lnk_command", "high", "اختصار LNK يشغّل PowerShell/CMD.", 30))
     except (zipfile.BadZipFile, ValueError) as e:
         out["details"]["error"] = f"{type(e).__name__}"
+    _ml(kind, data, ev, out)
 
     urls = sorted({u.decode("latin-1").rstrip(".,);'\"") for u in URL_RE.findall(data[:5_000_000])})[:30]
     ips = sorted({i.decode() for i in IP_RE.findall(data[:5_000_000])} - {"0.0.0.0", "127.0.0.1"})[:20]

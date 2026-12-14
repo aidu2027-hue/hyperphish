@@ -1,4 +1,4 @@
-"""E-mail text model (email-v1): TF-IDF + logistic regression stored as portable JSON, trained by ml/train_email.py.
+"""E-mail text model (email-v2; v1 kept as fallback): TF-IDF + logistic regression stored as portable JSON, trained by ml/train_email.py.
 
 Pure-python inference (no sklearn at run time). Returns the probability that the body reads like phishing/spam
 plus the words that pushed the score up, so the verdict stays explainable.
@@ -10,7 +10,9 @@ import re
 
 from .. import config
 
-PATH = os.path.join(config.ROOT, "ml", "models", "email", "v1", "model.json")
+PATH = os.path.join(config.ROOT, "ml", "models", "email", "v2", "model.json")   # v2: 6 training corpora, source-held-out evaluation (see its metadata.json)
+if not os.path.exists(PATH):
+    PATH = os.path.join(config.ROOT, "ml", "models", "email", "v1", "model.json")
 TOKEN_RE = r"(?u)\b\w+\b|[$£€!?%]"
 # names of the companies / mailing lists the public corpora came from: removed so the model learns content, not source
 SOURCE_WORDS = {"enron", "ect", "hou", "vince", "kaminski", "houston", "linguistics", "linguistic", "linguist",

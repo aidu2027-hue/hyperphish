@@ -1,0 +1,75 @@
+{
+ "name": "pdf-v1",
+ "data": "EMBER2024 PDF feature records (class-balanced sample by the dataset authors); no PDF files",
+ "weeks": [
+  "2024-09-22_2024-09-28_PDF_test.jsonl",
+  "2024-09-29_2024-10-05_PDF_test.jsonl",
+  "2024-10-06_2024-10-12_PDF_test.jsonl",
+  "2024-10-13_2024-10-19_PDF_test.jsonl",
+  "2024-10-20_2024-10-26_PDF_test.jsonl",
+  "2024-10-27_2024-11-02_PDF_test.jsonl",
+  "2024-11-03_2024-11-09_PDF_test.jsonl",
+  "2024-11-10_2024-11-16_PDF_test.jsonl",
+  "2024-11-17_2024-11-23_PDF_test.jsonl",
+  "2024-11-24_2024-11-30_PDF_test.jsonl",
+  "2024-12-01_2024-12-07_PDF_test.jsonl",
+  "2024-12-08_2024-12-14_PDF_test.jsonl"
+ ],
+ "n_features": 266,
+ "splits": {
+  "train": {
+   "rows": 6000,
+   "malware": 3000
+  },
+  "val": {
+   "rows": 1000,
+   "malware": 500
+  },
+  "test": {
+   "rows": 1000,
+   "malware": 500
+  }
+ },
+ "validation": {
+  "n": 1000,
+  "malware": 500,
+  "roc_auc": 0.9884,
+  "pr_auc": 0.9914,
+  "suspicious": {
+   "threshold": 0.2856,
+   "precision": 0.9505,
+   "recall": 0.96,
+   "fpr": 0.05
+  },
+  "malicious": {
+   "threshold": 0.8698,
+   "precision": 0.9936,
+   "recall": 0.938,
+   "fpr": 0.006
+  }
+ },
+ "test_later_week": {
+  "n": 1000,
+  "malware": 500,
+  "roc_auc": 0.9768,
+  "pr_auc": 0.9814,
+  "suspicious": {
+   "threshold": 0.2856,
+   "precision": 0.9721,
+   "recall": 0.906,
+   "fpr": 0.026
+  },
+  "malicious": {
+   "threshold": 0.8698,
+   "precision": 0.9878,
+   "recall": 0.81,
+   "fpr": 0.01
+  }
+ },
+ "limits": "Features = size, exact byte histogram, entropy and literal token counts only, so the model sees byte statistics, not the PDF object structure (JavaScript/OpenAction parsing stays in the rule engine). EMBER2024 PDFs are sampled 50/50 benign/malicious, unlike real mail traffic, so precision in the field will be lower.",
+ "serving_gate": {
+  "min_size_bytes": 25000,
+  "why": "Local check on 40 real benign PDFs found on the workstation: the 28 under 25 KB (mostly 3-7 KB LaTeX licence badges) scored 0.1-0.96 and 5 passed the malicious threshold, because EMBER2024 benign PDFs contain essentially no files that small. Below 25 KB the model is not applied."
+ },
+ "local_benign_check": "the 12 local PDFs >= 25 KB (the project books, a theme showcase; only ~4 distinct files, so this is a sanity check, not a measurement) all scored < 0.02"
+}

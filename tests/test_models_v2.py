@@ -1,0 +1,105 @@
+"""New model layers: PE / PDF static-feature models, e-mail v2 text model, intent text heads. Synthetic inputs only; nothing is executed."""
+import os
+import struct
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from hyper.analysis import email_model, files, intent, pdf_ml, pe_ml
+
+
+def tiny_pe(sections=1, imports=False):
+    """smallest PE the parser accepts: DOS header, PE header, optional header (PE32), section table, one section of padding"""
+    dos = b"MZ" + b"\0" * 58 + struct.pack("<I", 0x80) + b"\0" * 64
+    coff = struct.pack("<HHIIIHH", 0x14c, sections, 1700000000, 0, 0, 224, 0x102)
+    opt = bytearray(224)
+    struct.pack_into("<H", opt, 0, 0x10B)
+    struct.pack_into("<I", opt, 16, 0x1000)             # entry point
+    struct.pack_into("<H", opt, 68, 2)                  # GUI
+    struct.pack_into("<I", opt, 92, 16)                 # number of rva and sizes
+    sec = b""
+    off = 0x200
+    for i in range(sections):
+        sec += struct.pack("<8sIIIIIIHHI", (".text" if i == 0 else ".s%d" % i).encode(), 0x1000, 0x1000 * (i + 1), 0x200, off + 0x200 * i, 0, 0, 0, 0, 0x60000020)
+    hdr = dos + b"PE\0\0" + coff + bytes(opt) + sec
+    hdr += b"\0" * (off - len(hdr))
+    return hdr + b"\x90" * (0x200 * sections)
+
+
+class PeLayer(unittest.TestCase):
+    def test_parser_reads_a_minimal_pe_and_rejects_non_pe(self):
+        s = pe_ml.summary_from_bytes(tiny_pe(2))
+        self.assertEqual((s["nsec"], s["machine"], s["subsystem"]), (2, 0x14c, 2))
+        self.assertEqual(len(s["sections"]), 2)
+        self.assertIsNone(pe_ml.summary_from_bytes(b"MZ" + b"\0" * 10))
+        self.assertIsNone(pe_ml.summary_from_bytes(b"not a program"))
+
+    def test_truncated_or_corrupt_headers_never_raise(self):
+        good = tiny_pe(1)
+        for cut in (0x40, 0x84, 0x100, 0x150, 0x1ff):
+            pe_ml.summary_from_bytes(good[:cut])           # may be None, must not raise
+        bad = bytearray(good); bad[0x3C:0x40] = b"\xff\xff\xff\x7f"
+        self.assertIsNone(pe_ml.summary_from_bytes(bytes(bad)))
+
+    def test_prediction_is_a_probability_and_deterministic(self):
+        r1, r2 = pe_ml.predict(tiny_pe(3)), pe_ml.predict(tiny_pe(3))
+        self.assertEqual(r1, r2)
+        self.assertTrue(0 <= r1["p"] <= 1)
+        self.assertIsNone(pe_ml.predict(b"hello"))
+
+    def test_file_analysis_records_the_model_and_never_executes(self):
+        r = files.analyze(tiny_pe(2), "setup.exe", vt_lookup=False)
+        self.assertEqual(r["type"], "pe")
+        ml = r["details"].get("ml")
+        self.assertIsNotNone(ml)
+        self.assertEqual(ml["model"], "pe-v1")
+        self.assertIn("test_auc", ml)
+
+    def test_ml_alone_cannot_make_a_file_dangerous(self):
+        ev, out = [], {"details": {}}
+        files._ml("pe", tiny_pe(2), ev, out)
+        self.assertLessEqual(sum(p for *_, p in ev), 25)
+
+
+class PdfLayer(unittest.TestCase):
+    def test_small_pdfs_are_outside_the_training_range(self):
+        small = b"%PDF-1.4\n" + b"1 0 obj<<>>endobj\n" * 20 + b"%%EOF"
+        self.assertLess(len(small), pdf_ml.MIN_SIZE)
+        self.assertIsNone(pdf_ml.predict(small))
+
+    def test_large_pdf_gets_a_probability(self):
+        big = b"%PDF-1.7\n" + (b"BT /F1 12 Tf (hello world) Tj ET\n" * 2000) + b"%%EOF"
+        r = pdf_ml.predict(big)
+        self.assertTrue(0 <= r["p"] <= 1)
+        self.assertIsNone(pdf_ml.predict(b"PK" + big))
+
+
+class EmailV2(unittest.TestCase):
+    def test_v2_is_loaded_and_orders_phish_above_business_mail(self):
+        self.assertIn("v2", email_model.PATH)
+        ph = email_model.score("Dear customer your account has been suspended verify your password immediately or it will be closed within 24 hours click here")
+        ok = email_model.score("Hi team attaching the agenda for Thursday planning meeting please review the budget numbers before we meet and tell me if anything is missing")
+        self.assertGreater(ph["p"], 0.9)
+        self.assertLess(ok["p"], 0.3)
+
+    def test_too_short_text_gives_no_score(self):
+        self.assertIsNone(email_model.score("hi"))
+
+
+class IntentTextHeads(unittest.TestCase):
+    def test_only_gated_heads_are_loaded(self):
+        heads = intent._text_heads()
+        self.assertEqual(set(heads), {"payment_theft", "otp_theft"})          # the credential head failed its external gold gate and stays out
+
+    def test_text_estimate_is_labelled_as_such_and_skipped_when_forms_confirm(self):
+        t = "Update your payment method. Enter your credit card number, expiration date and security code to confirm billing information. " * 8
+        r = intent.analyze("http://pay-update.example/x", {"evidence": []}, {"status": "ok", "facts": {"title": "Billing", "inputs": 2}, "page_text": t})
+        lab = {l["key"]: l for l in r["labels"]}
+        self.assertIn("payment_theft", lab)
+        self.assertIn("تقدير نصي", lab["payment_theft"]["why"][0])
+        r2 = intent.analyze("http://pay-update.example/x", {"evidence": []}, {"status": "ok", "facts": {"title": "Billing", "inputs": 2, "card_fields": 3}, "page_text": t})
+        self.assertFalse(any("تقدير نصي" in w for l in r2["labels"] if l["key"] == "payment_theft" for w in l["why"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

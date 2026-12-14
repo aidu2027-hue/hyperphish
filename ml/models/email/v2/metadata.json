@@ -1,0 +1,256 @@
+{
+ "rows_by_source": {
+  "ceas08": {
+   "n": 32725,
+   "positive_rate": 0.478
+  },
+  "enron": {
+   "n": 28800,
+   "positive_rate": 0.499
+  },
+  "hf_email": {
+   "n": 7488,
+   "positive_rate": 0.224
+  },
+  "llmgen": {
+   "n": 3746,
+   "positive_rate": 0.661
+  },
+  "nazario5": {
+   "n": 2731,
+   "positive_rate": 0.559
+  },
+  "nigerian5": {
+   "n": 4596,
+   "positive_rate": 0.705
+  },
+  "spamassassin": {
+   "n": 5148,
+   "positive_rate": 0.325
+  },
+  "zefang": {
+   "n": 396,
+   "positive_rate": 0.308
+  }
+ },
+ "leave_one_source_out": {
+  "ceas08": {
+   "n": 32725,
+   "positives": 15647,
+   "roc_auc": 0.9604,
+   "pr_auc": 0.9603,
+   "th0.5": {
+    "precision": 0.923,
+    "recall": 0.9209,
+    "fpr": 0.0704
+   },
+   "th0.8": {
+    "precision": 0.9598,
+    "recall": 0.8247,
+    "fpr": 0.0316
+   },
+   "th0.9": {
+    "precision": 0.9716,
+    "recall": 0.707,
+    "fpr": 0.0189
+   }
+  },
+  "enron": {
+   "n": 28800,
+   "positives": 14366,
+   "roc_auc": 0.9678,
+   "pr_auc": 0.9664,
+   "th0.5": {
+    "precision": 0.9414,
+    "recall": 0.8572,
+    "fpr": 0.0531
+   },
+   "th0.8": {
+    "precision": 0.9821,
+    "recall": 0.6746,
+    "fpr": 0.0123
+   },
+   "th0.9": {
+    "precision": 0.9898,
+    "recall": 0.534,
+    "fpr": 0.0055
+   }
+  },
+  "hf_email": {
+   "n": 7488,
+   "positives": 1676,
+   "roc_auc": 0.9948,
+   "pr_auc": 0.9838,
+   "th0.5": {
+    "precision": 0.9266,
+    "recall": 0.9564,
+    "fpr": 0.0219
+   },
+   "th0.8": {
+    "precision": 0.9708,
+    "recall": 0.8723,
+    "fpr": 0.0076
+   },
+   "th0.9": {
+    "precision": 0.985,
+    "recall": 0.784,
+    "fpr": 0.0034
+   }
+  },
+  "nazario5": {
+   "n": 2731,
+   "positives": 1526,
+   "roc_auc": 0.9472,
+   "pr_auc": 0.9549,
+   "th0.5": {
+    "precision": 0.9805,
+    "recall": 0.5917,
+    "fpr": 0.0149
+   },
+   "th0.8": {
+    "precision": 0.9895,
+    "recall": 0.308,
+    "fpr": 0.0041
+   },
+   "th0.9": {
+    "precision": 0.9898,
+    "recall": 0.1913,
+    "fpr": 0.0025
+   }
+  },
+  "nigerian5": {
+   "n": 4596,
+   "positives": 3241,
+   "roc_auc": 0.9975,
+   "pr_auc": 0.9991,
+   "th0.5": {
+    "precision": 0.9926,
+    "recall": 0.9904,
+    "fpr": 0.0177
+   },
+   "th0.8": {
+    "precision": 0.9981,
+    "recall": 0.9574,
+    "fpr": 0.0044
+   },
+   "th0.9": {
+    "precision": 0.9997,
+    "recall": 0.8905,
+    "fpr": 0.0007
+   }
+  },
+  "spamassassin": {
+   "n": 5148,
+   "positives": 1673,
+   "roc_auc": 0.9981,
+   "pr_auc": 0.9965,
+   "th0.5": {
+    "precision": 0.9586,
+    "recall": 0.9815,
+    "fpr": 0.0204
+   },
+   "th0.8": {
+    "precision": 0.9875,
+    "recall": 0.9408,
+    "fpr": 0.0058
+   },
+   "th0.9": {
+    "precision": 0.9966,
+    "recall": 0.8787,
+    "fpr": 0.0014
+   }
+  }
+ },
+ "test_only": {
+  "zefang": {
+   "v2": {
+    "n": 396,
+    "positives": 122,
+    "roc_auc": 0.9936,
+    "pr_auc": 0.9862,
+    "th0.5": {
+     "precision": 0.875,
+     "recall": 0.9754,
+     "fpr": 0.062
+    },
+    "th0.8": {
+     "precision": 0.9739,
+     "recall": 0.918,
+     "fpr": 0.0109
+    },
+    "th0.9": {
+     "precision": 0.9811,
+     "recall": 0.8525,
+     "fpr": 0.0073
+    }
+   },
+   "v1_deployed": {
+    "n": 396,
+    "positives": 122,
+    "roc_auc": 0.9989,
+    "pr_auc": 0.997,
+    "th0.5": {
+     "precision": 0.9531,
+     "recall": 1.0,
+     "fpr": 0.0219
+    },
+    "th0.8": {
+     "precision": 1.0,
+     "recall": 0.8689,
+     "fpr": 0.0
+    },
+    "th0.9": {
+     "precision": 1.0,
+     "recall": 0.7213,
+     "fpr": 0.0
+    }
+   }
+  },
+  "llmgen": {
+   "v2": {
+    "n": 3746,
+    "positives": 2477,
+    "roc_auc": 0.8255,
+    "pr_auc": 0.9143,
+    "th0.5": {
+     "precision": 0.8028,
+     "recall": 0.8248,
+     "fpr": 0.3956
+    },
+    "th0.8": {
+     "precision": 0.8876,
+     "recall": 0.6887,
+     "fpr": 0.1702
+    },
+    "th0.9": {
+     "precision": 0.9322,
+     "recall": 0.5717,
+     "fpr": 0.0812
+    }
+   },
+   "v1_deployed": {
+    "n": 3746,
+    "positives": 2477,
+    "roc_auc": 0.7594,
+    "pr_auc": 0.8485,
+    "th0.5": {
+     "precision": 0.7798,
+     "recall": 0.809,
+     "fpr": 0.446
+    },
+    "th0.8": {
+     "precision": 0.8496,
+     "recall": 0.6294,
+     "fpr": 0.2175
+    },
+    "th0.9": {
+     "precision": 0.8843,
+     "recall": 0.4259,
+     "fpr": 0.1087
+    }
+   }
+  }
+ },
+ "name": "email-v2",
+ "train_rows": 81488
+}

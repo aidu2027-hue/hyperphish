@@ -1,0 +1,28 @@
+{
+ "urls": 240,
+ "phishing": 61,
+ "decode_rate_by_condition": {
+  "clean_png": 1.0,
+  "small_160px": 1.0,
+  "rotated_30": 1.0,
+  "rotated_90": 1.0,
+  "blur_r1.5": 1.0,
+  "noise_s30": 1.0,
+  "noise_s60": 1.0,
+  "low_contrast": 1.0,
+  "jpeg_q25": 1.0,
+  "inverted_colors": 1.0,
+  "colored_codes": 1.0,
+  "on_noisy_photo": 1.0,
+  "no_quiet_zone": 1.0
+ },
+ "end_to_end_clean": {
+  "n": 240,
+  "decoded_same": 240,
+  "tp": 52,
+  "fp": 3,
+  "fn": 1,
+  "tn": 158,
+  "unknown": 26
+ }
+}

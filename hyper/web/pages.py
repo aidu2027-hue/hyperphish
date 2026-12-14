@@ -566,8 +566,20 @@ def qr():
         res = qr_an.analyze_image(data)
         res["filename"] = os.path.basename(name or "image")[:120]
         from ..services import url_view
+        scanned = 0
+        order = {"Safe": 0, "Unknown": 1, "Suspicious": 2, "Dangerous": 3}
         for code in res.get("codes", []):
             code["gauge"] = url_view.qr_gauge(code.get("analysis"))
+            urls = (code.get("analysis") or {}).get("urls") or []
+            if urls and scanned < 2:                 # the link hidden in the picture goes through the full engine at once (at most 2 per image)
+                scanned += 1
+                try:
+                    rec = scanner.scan(urls[0], source="qr", with_vt=True, with_infra=True)
+                    code["scan"] = {"id": rec["id"], "url": rec["url"], "verdict": rec["verdict"], "score": rec["score"]}
+                    lvl = max(rec["verdict"], code["gauge"]["level"], key=lambda v: order.get(v, 1))
+                    code["gauge"] = {"level": lvl, "score": max(rec["score"], code["gauge"]["score"]) if lvl != "Safe" else rec["score"], "label": url_view.LEVELS[lvl][0]}
+                except Exception as e:                # a failed scan must not hide the decoded payload
+                    code["scan_error"] = type(e).__name__
         db.audit(_u(), "تحليل صورة QR", res["filename"])
     rows = db.query("SELECT id,created_at,url,verdict,score FROM scans WHERE source='qr' ORDER BY id DESC LIMIT 30")
     return render_template("qr.html", active="qr", rows=rows, res=res)
