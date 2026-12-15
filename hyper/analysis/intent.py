@@ -355,7 +355,7 @@ def assess(out, verdict, deceptive=True):
         # suspicious but nothing shows deception (brand impersonation, a form posting to another domain, a threat-feed listing):
         # a password box alone is on every legitimate login page, so no attacker goal is attributed.
         out["assessment"] = "insufficient"
-        out["note"] = ("الصفحة مشبوهة لكن لا يوجد دليل على خداع (انتحال علامة، نموذج يرسل لنطاق خارجي، إدراج في مصدر تهديد)؛ "
+        out["note"] = ("الحكم غير محسوم ولا يوجد دليل على خداع (انتحال علامة، نموذج يرسل لنطاق خارجي، إدراج في مصدر تهديد)؛ "
                        "وجود حقل كلمة مرور أو نموذج دخول وحده لا يعني سرقة بيانات، فلا يُنسب هدف للمهاجم.")
     return out
 
