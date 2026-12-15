@@ -96,7 +96,12 @@ def scan(raw_url, source="manual", with_vt=True, with_infra=True):
     verdict, score = A["level"], A["score"]
     summary = [{"layer": "الحكم المجمّع", "text": f"{A['why']} (ثقة {({'high': 'عالية', 'medium': 'متوسطة', 'low': 'منخفضة'})[A['confidence']]}، تغطية الأدلة {A['coverage']:.0%})",
                 "level": {"Safe": "good", "Unknown": "info", "Suspicious": "warn", "Dangerous": "bad"}[verdict]}] + summary
-    layers["intent"] = intent.assess(layers["intent"], verdict)      # intent is separate from risk and needs evidence
+    _facts = (layers["content"] or {}).get("facts") or {}
+    _deceptive = bool((layers["lookalike"] or {}).get("matches")) or bool(_facts.get("external_login_forms")) \
+        or any(e.get("type") == "brand_not_owner" for e in (layers["url"] or {}).get("evidence") or []) \
+        or bool((layers["intel"] or {}).get("hits")) or bool((layers["vt"] or {}).get("malicious")) \
+        or any(e.get("severity") in ("critical", "high") for e in (layers["content"] or {}).get("evidence") or [])
+    layers["intent"] = intent.assess(layers["intent"], verdict, deceptive=_deceptive)      # intent is separate from risk and needs evidence
     if layers["intent"].get("assessment") == "insufficient" and (layers["content"] or {}).get("status") != "ok":
         layers["intent"]["note"] = ("لم تُحمَّل الصفحة (محجوبة أو غير متاحة)، فلا يوجد محتوى لتحديد ما يريده المهاجم؛ "
                                     "الحكم هنا مبني على الرابط والبنية التحتية والاستخبارات، لا على سلوك الصفحة.")

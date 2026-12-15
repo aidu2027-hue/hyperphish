@@ -150,3 +150,23 @@ class PinnedDatabase(unittest.TestCase):
     def test_falls_back_to_integration_values(self):
         out = self._run({"TURSO_DATABASE_URL": "libsql://dpl-x.turso.io", "TURSO_AUTH_TOKEN": "t1"})
         self.assertEqual(out, ["False", "https://dpl-x.turso.io", "t1", "True"])
+
+
+class SharedPlatformCalibration(unittest.TestCase):
+    """A tenant page on vercel.app / github.io must not be called suspicious from the URL model alone."""
+
+    def test_platform_tenant_is_capped_but_brand_phishing_is_not(self):
+        os.environ.setdefault("HYPER_NO_DB", "1")
+        from hyper.analysis import url_layer
+        benign = url_layer.analyze("https://myapp.web.app/")
+        self.assertEqual(benign.get("decision"), "unknown")
+        self.assertTrue(benign.get("shared_platform"))
+        bad = url_layer.analyze("https://paypal-secure-login.vercel.app/")
+        self.assertEqual(bad.get("decision"), "phishing")
+
+    def test_junk_terms_and_lone_password_field(self):
+        from hyper.analysis import intent
+        self.assertEqual(intent._terms(["has_password_field__", "vercel", "vercel app", "wallet"]), ["wallet"])
+        out = {"labels": [{"label": "credential_theft", "why": ["حقل كلمة مرور في الصفحة", "النموذج المدرَّب (credential_theft) احتمال 67%"]}]}
+        res = intent.assess(out, "Suspicious", deceptive=False)
+        self.assertEqual(res["assessment"], "insufficient")

@@ -1474,7 +1474,12 @@ def predict_url(url):
             prob = float(m["calibrator"].predict([raw])[0]) if m["calibrator"] is not None else raw
             dec = m["meta"].get("decision")
         capped = False
-        if m.get("v2") and feats.get("is_multi_tenant") and _RANKS.get(reg_of_host(facts["host"], m["find_domain"])) \
+        # A site on a platform where anyone can publish: the platform's own mixed population (many benign tenants, many abused ones)
+        # decides the URL model's score, not this tenant. Two kinds: well-known multi-tenant services (Google Docs/Forms, SharePoint...)
+        # and tenant sub-sites of hosting platforms (vercel.app, github.io, netlify.app, web.app, blogspot.com...).
+        shared = bool(m.get("v2") and (feats.get("is_hosting_platform") or (feats.get("is_multi_tenant") and _RANKS.get(reg_of_host(facts["host"], m["find_domain"])))))
+        out["shared_platform"] = shared
+        if shared \
                 and not feats.get("brand_not_owner") and not feats.get("host_kw_hits") and not feats.get("path_kw_hits") and dec \
                 and prob >= dec["phishing_if_p_at_least"]:
             # a page on a platform where anyone can publish (Google Docs/Forms, SharePoint, Dropbox...): the URL alone cannot
@@ -1482,6 +1487,7 @@ def predict_url(url):
             capped = True
         if capped:
             decision = "unknown"
+            out["platform_capped"] = True
             out["warnings"].append("Multi-tenant platform (anyone can publish here): the URL alone is not enough; "
                                    "page content and other layers decide.")
         elif dec:

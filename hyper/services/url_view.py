@@ -71,6 +71,9 @@ def build(s):
     summary = why + (": " + "؛ ".join(top) if top and level != "Safe" else ".")
     if u.get("status") == "ok" and p is not None:
         summary += f" تقدير النموذج لاحتمال التصيد {p:.0%}."
+        if u.get("shared_platform"):
+            summary += (" الموقع على منصة يستضيف عليها كثيرون صفحاتهم (سليمة ومسيئة معًا)، فهذا التقدير وحده لا يكفي للحكم؛"
+                        " المحتوى والأدلة الأخرى هي التي تحسم.")
     who = inf.get("whois") or {}
     tls = inf.get("tls") or {}
     domain = [("الدومين", s.get("reg_domain") or s.get("host")), ("عنوان IP", s.get("ip") or "—"),

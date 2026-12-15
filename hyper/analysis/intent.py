@@ -227,7 +227,9 @@ def analyze(url, url_layer, content):
         found.setdefault(key, []).append(why)
 
     if facts.get("password_fields") or facts.get("external_login_forms"):
-        add("credential_theft", "حقل كلمة مرور في الصفحة")
+        add("credential_theft", "حقل كلمة مرور في الصفحة (موجود في كل صفحة دخول شرعية أيضًا، فلا يكفي وحده)")
+    if facts.get("external_login_forms"):
+        add("credential_theft", "نموذج دخول يرسل البيانات إلى نطاق خارجي")
     if any(e.get("type") == "brand_not_owner" for e in url_layer.get("evidence", [])) and "login" in url.lower():
         add("credential_theft", "اسم علامة تجارية + كلمات دخول في الرابط")
     if facts.get("card_fields"):
@@ -297,17 +299,20 @@ def analyze(url, url_layer, content):
     return out
 
 
-_JUNK_TERMS = {"www", "http", "https", "com", "net", "org", "html", "htm", "php", "index", "co", "cc", "top", "xyz"}
+_JUNK_TERMS = {"www", "http", "https", "com", "net", "org", "html", "htm", "php", "index", "co", "cc", "top", "xyz",
+               # hosting platforms and generic web scaffolding explain nothing about intent
+               "vercel", "app", "netlify", "github", "io", "pages", "dev", "herokuapp", "web", "firebaseapp", "onrender", "workers",
+               "blogspot", "wixsite", "weebly", "glitch", "me"}
 
 
 def _terms(terms, n=3):
     """Influential words for display, without URL scaffolding such as www / https / com that explains nothing."""
-    keep = [t for t in (terms or []) if not any(p in _JUNK_TERMS for p in str(t).lower().replace(".", " ").split())]
+    keep = [t for t in (terms or []) if "__" not in str(t) and not any(p in _JUNK_TERMS for p in str(t).lower().replace(".", " ").replace("-", " ").split())]
     return keep[:n]
 
 
 MODEL_STRONG = 0.75      # a trained head counts as strong (structural-grade) evidence only above this probability
-STRUCTURAL = ("هدف الصفحة المرتبطة", "حقل كلمة مرور", "حقول بطاقة", "يطلب رمز", "ملف تنفيذي", "اسم علامة تجارية + كلمات دخول", "النموذج المدرَّب")
+STRUCTURAL = ("هدف الصفحة المرتبطة", "نموذج دخول يرسل", "حقول بطاقة", "يطلب رمز", "ملف تنفيذي", "اسم علامة تجارية + كلمات دخول", "النموذج المدرَّب")
 
 
 def goals(layer):
@@ -318,7 +323,7 @@ def goals(layer):
     return []
 
 
-def assess(out, verdict):
+def assess(out, verdict, deceptive=True):
     """Separate INTENT from RISK. Risk says how dangerous; intent says what the attacker wants, and only when evidence supports it.
     Adds per-label confidence (structural page evidence counts more than a lone keyword) and an overall assessment:
     legitimate | confirmed | likely | insufficient."""
@@ -346,6 +351,12 @@ def assess(out, verdict):
         out["assessment"] = "insufficient"
         out["note"] = ("الأدلة غير كافية لتحديد هدف واضح؛ ما يظهر أدناه مجرد كلمات مرتبطة قد لا تعبّر عن النية." if labels
                        else "الصفحة خطرة أو مشبوهة لكن لا توجد أدلة كافية لتحديد هدفها.")
+    if verdict == "Suspicious" and not deceptive and out.get("assessment") in ("confirmed", "likely"):
+        # suspicious but nothing shows deception (brand impersonation, a form posting to another domain, a threat-feed listing):
+        # a password box alone is on every legitimate login page, so no attacker goal is attributed.
+        out["assessment"] = "insufficient"
+        out["note"] = ("الصفحة مشبوهة لكن لا يوجد دليل على خداع (انتحال علامة، نموذج يرسل لنطاق خارجي، إدراج في مصدر تهديد)؛ "
+                       "وجود حقل كلمة مرور أو نموذج دخول وحده لا يعني سرقة بيانات، فلا يُنسب هدف للمهاجم.")
     return out
 
 

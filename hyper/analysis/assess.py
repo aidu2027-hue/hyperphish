@@ -85,7 +85,9 @@ def assess(layers):
                          weight=0.55 if cs == "ok" else 0.4))
     elif p_url is not None:
         lo = -4.0 if readable else -2.5          # a link-only judgement may not by itself prove safety: new domains have clean-looking links
-        llr = _clip(_logit(p_url), lo, 4)
+        # On a platform where anyone can publish (vercel.app, github.io, Google Docs...) the URL model's score mostly reflects the
+        # platform's mixed population, not this site: it may hint, never carry a verdict on its own.
+        llr = _clip(_logit(p_url), lo, 0.7 if u.get("shared_platform") else 4)
         if readable and p_page is not None:
             llr += rel * _clip(_logit(p_page), -3, 3)
         det = f"احتمال التصيد من الرابط {p_url:.0%}" + (f" ومن المحتوى {p_page:.0%}" if readable and p_page is not None else "")
