@@ -136,6 +136,9 @@ def healthz():
         out["db_epoch"] = db.kv_get_or_set("diag:epoch", db.now)
         from urllib.parse import urlparse
         out["db_name"] = (urlparse(URL).hostname or "").split(".")[0] or None      # database name only, no token
+        from ..remote_db import PINNED
+        out["db_pinned"] = PINNED
+        out["db_per_deployment"] = (out["db_name"] or "").startswith("dpl-") and not PINNED      # data is lost at every deploy
         out["vercel_env"] = os.environ.get("VERCEL_ENV")
         out["commit"] = (os.environ.get("VERCEL_GIT_COMMIT_SHA") or "")[:7] or None
     except Exception:

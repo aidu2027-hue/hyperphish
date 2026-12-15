@@ -72,7 +72,8 @@ def secret(name):
     With the remote database it is kept in the database, so every serverless instance shares it."""
     if os.environ.get(name):
         return os.environ[name]
-    if os.environ.get("TURSO_DATABASE_URL") and os.environ.get("TURSO_AUTH_TOKEN"):
+    from . import remote_db
+    if remote_db.enabled():
         from . import db
         return db.kv_get_or_set("secret:" + name, lambda: _secrets.token_urlsafe(32))
     path = os.path.join(INSTANCE, "secrets.json")

@@ -9,8 +9,12 @@ import os
 
 import requests
 
-URL = os.environ.get("TURSO_DATABASE_URL", "").replace("libsql://", "https://").rstrip("/")
-TOKEN = os.environ.get("TURSO_AUTH_TOKEN", "")
+# HYPER_DB_URL / HYPER_DB_TOKEN pin ONE permanent database. The Vercel<->Turso integration injects TURSO_* variables that
+# point to a fresh per-deployment branch ("dpl-..."), which silently empties the site (users, scans, sessions) at every
+# deploy, so the pinned pair wins whenever it is set.
+PINNED = bool(os.environ.get("HYPER_DB_URL") and os.environ.get("HYPER_DB_TOKEN"))
+URL = (os.environ.get("HYPER_DB_URL") if PINNED else os.environ.get("TURSO_DATABASE_URL", "")).replace("libsql://", "https://").rstrip("/")
+TOKEN = os.environ.get("HYPER_DB_TOKEN") if PINNED else os.environ.get("TURSO_AUTH_TOKEN", "")
 _S = requests.Session()
 
 

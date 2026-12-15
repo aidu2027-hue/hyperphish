@@ -125,3 +125,28 @@ class IntentAssessHonesty(unittest.TestCase):
     def test_url_scaffolding_terms_are_not_shown(self):
         from hyper.analysis import intent
         self.assertEqual(intent._terms(["www", "https", "https www", "login", "wallet"]), ["login", "wallet"])
+
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+class PinnedDatabase(unittest.TestCase):
+    """HYPER_DB_* must win over the integration's per-deployment TURSO_* values."""
+
+    def _run(self, env):
+        import subprocess
+        code = "from hyper import remote_db as r; print(r.PINNED, r.URL, r.TOKEN, r.enabled())"
+        e = {k: v for k, v in os.environ.items() if not k.startswith(("TURSO_", "HYPER_DB_"))}
+        e.update(env)
+        out = subprocess.run([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, %r); %s" % (_ROOT, code)],
+                             capture_output=True, text=True, env=e, cwd=_ROOT).stdout.split()
+        return out
+
+    def test_pinned_wins(self):
+        out = self._run({"TURSO_DATABASE_URL": "libsql://dpl-x.turso.io", "TURSO_AUTH_TOKEN": "t1",
+                         "HYPER_DB_URL": "libsql://main.turso.io", "HYPER_DB_TOKEN": "t2"})
+        self.assertEqual(out, ["True", "https://main.turso.io", "t2", "True"])
+
+    def test_falls_back_to_integration_values(self):
+        out = self._run({"TURSO_DATABASE_URL": "libsql://dpl-x.turso.io", "TURSO_AUTH_TOKEN": "t1"})
+        self.assertEqual(out, ["False", "https://dpl-x.turso.io", "t1", "True"])
