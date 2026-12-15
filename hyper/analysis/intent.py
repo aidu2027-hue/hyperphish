@@ -351,7 +351,7 @@ def assess(out, verdict, deceptive=True):
         out["assessment"] = "insufficient"
         out["note"] = ("الأدلة غير كافية لتحديد هدف واضح؛ ما يظهر أدناه مجرد كلمات مرتبطة قد لا تعبّر عن النية." if labels
                        else "الصفحة خطرة أو مشبوهة لكن لا توجد أدلة كافية لتحديد هدفها.")
-    if verdict == "Suspicious" and not deceptive and out.get("assessment") in ("confirmed", "likely"):
+    if verdict != "Dangerous" and not deceptive and out.get("assessment") in ("confirmed", "likely"):
         # suspicious but nothing shows deception (brand impersonation, a form posting to another domain, a threat-feed listing):
         # a password box alone is on every legitimate login page, so no attacker goal is attributed.
         out["assessment"] = "insufficient"

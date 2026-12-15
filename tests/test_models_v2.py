@@ -168,5 +168,5 @@ class SharedPlatformCalibration(unittest.TestCase):
         from hyper.analysis import intent
         self.assertEqual(intent._terms(["has_password_field__", "vercel", "vercel app", "wallet"]), ["wallet"])
         out = {"labels": [{"label": "credential_theft", "why": ["حقل كلمة مرور في الصفحة", "النموذج المدرَّب (credential_theft) احتمال 67%"]}]}
-        res = intent.assess(out, "Suspicious", deceptive=False)
+        res = intent.assess(out, "Unknown", deceptive=False)
         self.assertEqual(res["assessment"], "insufficient")
