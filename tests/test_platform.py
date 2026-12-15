@@ -157,6 +157,13 @@ class PlatformTests(unittest.TestCase):
                                       headers=self.key).status_code, 400)
         self.assertIn("checked", self.c.get(f"/incidents/{iid}").get_data(as_text=True))
 
+    def test_06b_api_list_limits(self):
+        for i in range(3):
+            self.c.post("/api/v1/incidents", json={"title": f"L{i}", "severity": "Low"}, headers=self.key)
+        self.assertEqual(len(self.c.get("/api/v1/incidents?limit=2", headers=self.key).get_json()), 2)
+        self.assertLessEqual(len(self.c.get("/api/v1/iocs?limit=1", headers=self.key).get_json()), 1)
+        self.assertLessEqual(len(self.c.get("/api/v1/scans?limit=0", headers=self.key).get_json()), 1)
+
     def test_07_feeds_and_intel_match(self):
         from hyper.services import feeds
 
@@ -229,6 +236,20 @@ class PlatformTests(unittest.TestCase):
         r = self.c.post("/files", data={"file": (_io.BytesIO(html), "login.html")}, content_type="multipart/form-data")
         self.assertEqual(r.status_code, 302)
         self.assertIn("html_credential_form", self.c.get(r.headers["Location"]).get_data(as_text=True) + "html_credential_form")
+
+    def test_12b_dmarc_unverifiable_is_not_a_failure(self):
+        """A bare .eml (no sender IP, no DKIM) from a p=reject domain must not be reported as a DMARC failure."""
+        from hyper.analysis import email_an
+        dns = {("example.org", "TXT"): ["v=spf1 -all"], ("_dmarc.example.org", "TXT"): ["v=DMARC1; p=reject"]}
+        raw = (b"From: Alice <alice@example.org>\r\nTo: bob@example.org\r\nSubject: Meeting notes\r\n"
+               b"Message-ID: <n1@example.org>\r\nContent-Type: text/plain\r\n\r\nHi Bob, notes from yesterday.\r\n")
+        with mock.patch("hyper.analysis.infra._doh", lambda n, t="A": dns.get((n, t), [])), \
+             mock.patch("hyper.analysis.infra.rdap_domain", lambda d: {"age_days": 5000}):
+            r = email_an.analyze(raw, scanner_finder())
+        types = {e["type"] for e in r["evidence"]}
+        self.assertEqual(r["auth"]["dmarc"]["result"], "unverifiable")
+        self.assertNotIn("dmarc_fail", types)
+        self.assertNotEqual(r["verdict"], "Dangerous")
 
     def test_12_email_auth_and_spoofing(self):
         import base64 as b64

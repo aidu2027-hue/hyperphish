@@ -42,7 +42,7 @@ AR = {"Dangerous": "خطير", "Suspicious": "مشبوه", "Safe": "آمن", "Un
       "url": "الرابط", "page": "الصفحة", "infra": "البنية التحتية", "infrastructure": "البنية التحتية",
       "threat_intel": "الاستخبارات", "email": "البريد", "file": "الملف", "lookalike": "تقليد الدومين",
       "manual": "يدوي", "api": "API", "email_src": "بريد", "qr": "QR", "pass": "نجح", "fail": "فشل",
-      "softfail": "فشل جزئي", "neutral": "محايد", "none": "غير موجود", "permerror": "خطأ دائم"}
+      "softfail": "فشل جزئي", "neutral": "محايد", "none": "غير موجود", "permerror": "خطأ دائم", "unverifiable": "تعذّر التقييم"}
 URL_EVIDENCE_AR = {
     "is_ip": "المضيف عنوان IP وليس اسم دومين.",
     "has_at": "الرابط يحتوي على '@' قبل المضيف، وهذا قد يخفي الوجهة الحقيقية.",
@@ -607,8 +607,10 @@ def qr():
                 try:
                     rec = scanner.scan(urls[0], source="qr", with_vt=True, with_infra=True)
                     code["scan"] = {"id": rec["id"], "url": rec["url"], "verdict": rec["verdict"], "score": rec["score"]}
-                    lvl = max(rec["verdict"], code["gauge"]["level"], key=lambda v: order.get(v, 1))
-                    code["gauge"] = {"level": lvl, "score": max(rec["score"], code["gauge"]["score"]) if lvl != "Safe" else rec["score"], "label": url_view.LEVELS[lvl][0]}
+                    # "Unknown" on the pre-scan gauge only meant "link not scanned yet"; once scanned it is not evidence.
+                    pre = code["gauge"]["level"]
+                    lvl = rec["verdict"] if pre == "Unknown" else max(rec["verdict"], pre, key=lambda v: order.get(v, 1))
+                    code["gauge"] = {"level": lvl, "score": rec["score"] if (lvl == rec["verdict"]) else max(rec["score"], code["gauge"]["score"]), "label": url_view.LEVELS[lvl][0]}
                 except Exception as e:                # a failed scan must not hide the decoded payload
                     code["scan_error"] = type(e).__name__
         db.audit(_u(), "تحليل صورة QR", res["filename"])

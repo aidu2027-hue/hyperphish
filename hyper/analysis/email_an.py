@@ -349,7 +349,15 @@ def analyze(raw, finder, scan_links=None, max_links=5):
     spf_al = spf["result"] == "pass" and _aligned(spf_domain, from_dom, dm.get("aspf", "r"), finder)
     dkim_al = any(d.get("result") == "pass" and _aligned(d.get("domain"), from_dom, dm.get("adkim", "r"), finder)
                   for d in dk)
-    dm["result"] = ("pass" if (spf_al or dkim_al) else "fail") if dm.get("record") else "none"
+    if not dm.get("record"):
+        dm["result"] = "none"
+    elif spf_al or dkim_al:
+        dm["result"] = "pass"
+    elif not (ip and spf_domain) and all(d.get("result") == "none" for d in dk):
+        # No sender IP (SPF can't be evaluated) and no DKIM signature in a bare .eml: DMARC cannot be judged, which is not a failure.
+        dm["result"] = "unverifiable"
+    else:
+        dm["result"] = "fail"
     auth = {"spf": spf, "dkim": dk, "dmarc": dm, "spf_aligned": spf_al, "dkim_aligned": dkim_al,
             "server_says": h["Authentication-Results"][:600]}
 
@@ -357,6 +365,8 @@ def analyze(raw, finder, scan_links=None, max_links=5):
         add("dmarc_fail", "high" if dm["policy"] in ("reject", "quarantine") else "medium",
             f"فشل DMARC: لا SPF ولا DKIM متوافقان مع دومين المرسل {from_dom} (السياسة: {dm['policy']}).",
             30 if dm["policy"] in ("reject", "quarantine") else 18)
+    elif dm["result"] == "unverifiable":
+        add("dmarc_unverifiable", "low", f"تعذّر تقييم DMARC لدومين {from_dom}: لا عنوان IP للمرسل ولا توقيع DKIM في الملف. هذا لا يُعدّ فشلًا، لكنه لا يؤكد سلامة الرسالة.", 5)
     elif dm["result"] == "none" and from_dom:
         add("no_dmarc", "low", f"الدومين {from_dom} لا ينشر سياسة DMARC، فيسهل انتحاله.", 5)
     if spf["result"] in ("fail", "softfail"):
@@ -469,7 +479,7 @@ def analyze(raw, finder, scan_links=None, max_links=5):
 
     # ---- unified multi-layer decision (hyper/analysis/engine.py)
     from . import engine
-    GROUP = {"dmarc_fail": "auth", "no_dmarc": "auth", "spf_fail": "auth", "dkim_fail": "auth",
+    GROUP = {"dmarc_fail": "auth", "dmarc_unverifiable": "auth", "no_dmarc": "auth", "spf_fail": "auth", "dkim_fail": "auth",
              "phishing_language": "text", "text_model": "text", "bad_attachment": "file", "malicious_link": "link",
              "link_text_mismatch": "link", "qr_in_email": "link", "url_shortener": "link", "html_form_in_mail": "link"}
     ops = [{"layer": e["type"], "group": GROUP.get(e["type"], "sender"), "state": "bad" if e["points"] >= 10 else "warn",

@@ -248,8 +248,14 @@ def scan_context(scan):
     elif c.get("status") and c.get("status") != "ok":
         ch.append({"src": src, "title": f"فحص #{sid} — محتوى الصفحة", "text": f"تعذّر تحليل محتوى الصفحة: {c.get('reason') or c.get('verdict')}"})
     intent = [l.get("name") for l in intent_mod.goals(L.get("intent"))]
+    il = L.get("intent") or {}
     if intent:
         ch.append({"src": src, "title": f"فحص #{sid} — الهدف", "text": "الهدف المرجّح للهجوم هو " + "، ".join(intent) + "."})
+    elif il.get("assessment") == "insufficient":
+        weak = "، ".join(l.get("name") for l in (il.get("labels") or []) if l.get("name"))
+        ch.append({"src": src, "title": f"فحص #{sid} — الهدف",
+                   "text": "هدف الهجوم غير مؤكد: لا توجد أدلة كافية لتحديده، فلا يُنسب هدف للمهاجم." +
+                           (f" أضعف إشارة رُصدت (غير كافية للحسم): {weak}." if weak else "")})
     ch.append({"src": src, "title": f"فحص #{sid} — الإجراءات", "text": _actions(scan.get("verdict"))})
     return ch
 

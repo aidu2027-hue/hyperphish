@@ -54,7 +54,7 @@ def api_scan():
 
 @bp.get("/scans")
 def api_scans():
-    lim = min(request.args.get("limit", 50, type=int), 500)
+    lim = max(1, min(request.args.get("limit", 50, type=int), 500))
     return jsonify(db.query("SELECT id,created_at,url,verdict,score FROM scans ORDER BY id DESC LIMIT ?", (lim,)))
 
 
@@ -66,7 +66,8 @@ def api_scan_get(sid):
 
 @bp.get("/incidents")
 def api_incidents():
-    return jsonify(db.query("SELECT * FROM incidents ORDER BY id DESC LIMIT 500"))
+    lim = max(1, min(request.args.get("limit", 500, type=int), 500))
+    return jsonify(db.query("SELECT * FROM incidents ORDER BY id DESC LIMIT ?", (lim,)))
 
 
 @bp.post("/incidents")
@@ -98,8 +99,9 @@ def api_incident_update(iid):
 @bp.get("/iocs")
 def api_iocs():
     q = request.args.get("q", "")
+    lim = max(1, min(request.args.get("limit", 500, type=int), 500))
     return jsonify(db.query("SELECT type,value,source,first_seen,last_seen FROM iocs WHERE value LIKE ? "
-                            "ORDER BY last_seen DESC LIMIT 500", (f"%{q}%",)))
+                            "ORDER BY last_seen DESC LIMIT ?", (f"%{q}%", lim)))
 
 
 @bp.get("/stats")

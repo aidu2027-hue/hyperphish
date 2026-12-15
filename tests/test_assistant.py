@@ -43,6 +43,16 @@ class Contexts(unittest.TestCase):
         r = A.ask("لماذا هذا الحكم؟", ctx, use_llm=False)
         self.assertIn("خطير", r["text"])
 
+    def test_unconfirmed_intent_is_stated_as_unconfirmed(self):
+        scan = dict(self.scan, layers={"intent": {"assessment": "insufficient",
+                                                  "labels": [{"name": "احتيال الشحن والطرود", "confidence": "low"}]}})
+        r = A.ask("ما هو هدف المهاجم؟", A.scan_context(scan), use_llm=False)
+        self.assertTrue(r["found"])
+        self.assertIn("غير مؤكد", r["text"])
+        scan2 = dict(self.scan, layers={"intent": {"assessment": "confirmed", "labels": [{"name": "سرقة بيانات الدخول"}]}})
+        r2 = A.ask("ما هو هدف المهاجم؟", A.scan_context(scan2), use_llm=False)
+        self.assertIn("سرقة بيانات الدخول", r2["text"])
+
     def test_email_and_file_contexts(self):
         e = {"id": 2, "result": {"verdict": "Suspicious", "score": 40, "confidence": "medium", "from_domain": "evil.example",
                                  "auth": {"spf": {"result": "fail"}, "dkim": "none", "dmarc": {"policy": "none"}},
