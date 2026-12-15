@@ -97,6 +97,9 @@ def scan(raw_url, source="manual", with_vt=True, with_infra=True):
     summary = [{"layer": "الحكم المجمّع", "text": f"{A['why']} (ثقة {({'high': 'عالية', 'medium': 'متوسطة', 'low': 'منخفضة'})[A['confidence']]}، تغطية الأدلة {A['coverage']:.0%})",
                 "level": {"Safe": "good", "Unknown": "info", "Suspicious": "warn", "Dangerous": "bad"}[verdict]}] + summary
     layers["intent"] = intent.assess(layers["intent"], verdict)      # intent is separate from risk and needs evidence
+    if layers["intent"].get("assessment") == "insufficient" and (layers["content"] or {}).get("status") != "ok":
+        layers["intent"]["note"] = ("لم تُحمَّل الصفحة (محجوبة أو غير متاحة)، فلا يوجد محتوى لتحديد ما يريده المهاجم؛ "
+                                    "الحكم هنا مبني على الرابط والبنية التحتية والاستخبارات، لا على سلوك الصفحة.")
     evidence = []
     for name in ("url", "lookalike", "content", "visual", "infra"):
         for e in layers[name].get("evidence", []) or []:

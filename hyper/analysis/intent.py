@@ -324,7 +324,7 @@ def assess(out, verdict):
     legitimate | confirmed | likely | insufficient."""
     labels = out.get("labels") or []
     if verdict == "Safe":
-        out.update(labels=[], assessment="legitimate", note="لا يُعرض هدف هجوم لأن الحكم آمن؛ الصفحة تبدو نشاطًا شرعيًا.")
+        out.update(labels=[], assessment="legitimate", note="لا يُعرض هدف هجوم لأن الحكم آمن؛ لا توجد مؤشرات على نشاط خبيث.")
         return out
     for l in labels:
         why = [w for w in (l.get("why") or []) if not w.startswith("كلمات مؤثرة")]   # influential words explain a line, they are not evidence
@@ -352,7 +352,7 @@ def assess(out, verdict):
 # ------------------------------------------------------------- messages and files (email / attachments / HTML files)
 CREDENTIAL_WORDS = ("password", "sign in", "log in", "login", "verify your account", "confirm your account", "account will be suspended",
                     "كلمة المرور", "كلمة السر", "تسجيل الدخول", "تحقق من حسابك")
-PAYMENT_WORDS = ("card number", "cvv", "credit card", "billing information", "update your payment", "payment details",
+PAYMENT_WORDS = ("card details", "card number", "cvv", "credit card", "billing information", "update your payment", "payment details",
                  "بطاقة الائتمان", "بيانات البطاقة", "رقم البطاقة")
 OTP_WORDS = ("verification code", "one-time code", "one time code", "otp", "رمز التحقق", "رمز التأكيد")
 
