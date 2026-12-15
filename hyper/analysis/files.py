@@ -498,5 +498,12 @@ def analyze(data, filename="file", depth=0, vt_lookup=True):
         out["verdict"] = "Unknown"         # we could not look inside: never "Safe" by default
         out["evidence"].append({"type": "not_inspectable", "severity": "info", "observed_in": "file",
                                 "description": "لا يمكن فحص محتوى هذا النوع داخليًا (أرشيف مغلق/ثنائي غير معروف) — أدلة غير كافية."})
+    vt = out.get("vt") or {}
+    vt_clean = vt.get("status") == "ok" and vt.get("engines", 0) >= 20 and not vt.get("malicious") and not vt.get("suspicious")
+    if out["verdict"] == "Safe" and kind in ("pe", "elf", "apk", "jar", "lnk") and not vt_clean:
+        # Static analysis can find bad signs in an executable but cannot prove it is harmless: "no evidence" is not "safe".
+        out["verdict"] = "Unknown"
+        out["evidence"].append({"type": "executable_unverified", "severity": "info", "observed_in": "file",
+                                "description": "ملف تنفيذي لم تُرصد فيه مؤشرات خطر، لكن التحليل الساكن وحده لا يكفي لتأكيد سلامته (ولا سمعة معروفة له) — أدلة غير كافية."})
     out["method"] = "تحليل ساكن (Static) — الملف لا يُشغَّل أبدًا"
     return out

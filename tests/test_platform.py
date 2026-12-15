@@ -164,6 +164,18 @@ class PlatformTests(unittest.TestCase):
         self.assertLessEqual(len(self.c.get("/api/v1/iocs?limit=1", headers=self.key).get_json()), 1)
         self.assertLessEqual(len(self.c.get("/api/v1/scans?limit=0", headers=self.key).get_json()), 1)
 
+    def test_06c_unverified_executable_is_not_safe(self):
+        from hyper.analysis import files
+        pe = bytearray(2048)
+        pe[0:2] = b"MZ"
+        pe[0x3C] = 0x80
+        pe[0x80:0x88] = b"PE\x00\x00\x4c\x01\x01\x00"
+        r = files.analyze(bytes(pe), "stub.exe", vt_lookup=False)
+        self.assertEqual(r["verdict"], "Unknown")
+        self.assertIn("executable_unverified", {e["type"] for e in r["evidence"]})
+        txt = files.analyze(b"just a readme\n", "readme.txt", vt_lookup=False)
+        self.assertEqual(txt["verdict"], "Safe")
+
     def test_07_feeds_and_intel_match(self):
         from hyper.services import feeds
 
