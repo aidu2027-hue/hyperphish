@@ -57,6 +57,32 @@ class Uploads(unittest.TestCase):
         self.assertGreater(rows[0]["score"], rows[1]["score"])
         self.assertNotEqual(rows[1]["verdict"], "Dangerous")
 
+    def test_intent_card_on_every_result_page(self):
+        card = "هدف الهجوم (Intent)"
+        with mock.patch("hyper.analysis.infra.rdap_domain", return_value={}), mock.patch("hyper.analysis.infra.resolve", return_value=[], create=True):
+            e = self.c.post("/email", data={"eml": (io.BytesIO(EML), "a.eml")}, follow_redirects=True).get_data(as_text=True)
+            g = self.c.post("/email", data={"eml": (io.BytesIO(BENIGN), "b.eml")}, follow_redirects=True).get_data(as_text=True)
+        self.assertIn(card, e)
+        self.assertIn(card, g)
+        self.assertIn("لا نية هجوم", g)                       # benign mail: no attack goal claimed
+        f = self.c.post("/files", data={"file": (io.BytesIO(b"hello readme"), "r.txt")}, follow_redirects=True).get_data(as_text=True)
+        self.assertIn(card, f)
+        smug = (b"<html><script>var b=atob('TVqQ');var a=new Uint8Array(3);var x=new Blob([a]);"
+                b"var l=document.createElement('a');l.href=URL.createObjectURL(x);l.download='i.exe';l.click();</script></html>")
+        h = self.c.post("/files", data={"file": (io.BytesIO(smug), "inv.html")}, follow_redirects=True).get_data(as_text=True)
+        self.assertIn(card, h)
+        self.assertIn("نشر برمجيات خبيثة", h)
+
+    def test_message_intent_needs_evidence(self):
+        from hyper.analysis import intent
+        weak = intent.assess(intent.analyze_message("please login", "hi"), "Suspicious")
+        self.assertEqual(weak["assessment"], "insufficient")      # one weak word is not an attacker goal
+        linked = {"http://x.example/": {"assessment": "confirmed", "labels": [{"key": "credential_theft", "name": "سرقة بيانات الدخول", "why": []}]}}
+        strong = intent.assess(intent.analyze_message("hello", "", linked=linked), "Dangerous")
+        self.assertIn(strong["assessment"], ("confirmed", "likely"))
+        self.assertEqual(strong["labels"][0]["key"], "credential_theft")
+        self.assertEqual(intent.assess(intent.analyze_message("password", ""), "Safe")["assessment"], "legitimate")
+
     def test_email_requires_input(self):
         r = self.c.post("/email", data={}, follow_redirects=True)
         self.assertEqual(r.status_code, 200)

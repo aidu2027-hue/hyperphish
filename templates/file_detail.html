@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% from "_m.html" import verdict, evidence, icon, gauge, empty %}
+{% extends "base.html" %}{% from "_m.html" import verdict, evidence, icon, gauge, empty, intent_card %}
 {% block title %}ملف #{{ f.id }}{% endblock %}{% block heading %}تحليل الملف #{{ f.id }}{% endblock %}
 {% block body %}
 <div class="card"><div class="hero">{{ gauge(r.score, r.verdict) }}
@@ -8,6 +8,7 @@
   <div class="actions">{% if f.incident_id %}<a class="btn" href="{{ url_for('pages.incident_detail', iid=f.incident_id) }}">{{ icon('alert') }}الحادثة #{{ f.incident_id }}</a>{% endif %}
   <a class="btn ghost" href="{{ url_for('pages.files') }}">{{ icon('file') }}ملف آخر</a></div>
 </div></div>
+{{ intent_card(r.get('intent'), r.verdict) }}
 <div class="grid g2 mt">
   <div class="card"><h3>{{ icon('target') }}الأدلة ({{ r.evidence|length }})</h3>{{ evidence(r.evidence) }}</div>
   <div class="card"><h3>{{ icon('lock') }}البصمات والسمعة</h3>

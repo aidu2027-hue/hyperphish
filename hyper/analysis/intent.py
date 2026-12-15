@@ -307,7 +307,7 @@ def _terms(terms, n=3):
 
 
 MODEL_STRONG = 0.75      # a trained head counts as strong (structural-grade) evidence only above this probability
-STRUCTURAL = ("حقل كلمة مرور", "حقول بطاقة", "يطلب رمز", "ملف تنفيذي", "اسم علامة تجارية + كلمات دخول", "النموذج المدرَّب")
+STRUCTURAL = ("هدف الصفحة المرتبطة", "حقل كلمة مرور", "حقول بطاقة", "يطلب رمز", "ملف تنفيذي", "اسم علامة تجارية + كلمات دخول", "النموذج المدرَّب")
 
 
 def goals(layer):
@@ -347,3 +347,47 @@ def assess(out, verdict):
         out["note"] = ("الأدلة غير كافية لتحديد هدف واضح؛ ما يظهر أدناه مجرد كلمات مرتبطة قد لا تعبّر عن النية." if labels
                        else "الصفحة خطرة أو مشبوهة لكن لا توجد أدلة كافية لتحديد هدفها.")
     return out
+
+
+# ------------------------------------------------------------- messages and files (email / attachments / HTML files)
+CREDENTIAL_WORDS = ("password", "sign in", "log in", "login", "verify your account", "confirm your account", "account will be suspended",
+                    "كلمة المرور", "كلمة السر", "تسجيل الدخول", "تحقق من حسابك")
+PAYMENT_WORDS = ("card number", "cvv", "credit card", "billing information", "update your payment", "payment details",
+                 "بطاقة الائتمان", "بيانات البطاقة", "رقم البطاقة")
+OTP_WORDS = ("verification code", "one-time code", "one time code", "otp", "رمز التحقق", "رمز التأكيد")
+
+
+def analyze_message(text, title="", evidence_types=(), linked=None, exec_file=False, model_p=None):
+    """Intent of an email or file from what it says plus what it links to / carries. Words are weak evidence;
+    a linked page with its own confirmed/likely goal, or a bad executable, is strong evidence (see STRUCTURAL).
+    linked: {url: intent_layer} for links already scanned by the full engine."""
+    text = " ".join([title or "", text or ""]).lower()[:6000]
+    found = {}
+
+    def add(key, why):
+        found.setdefault(key, []).append(why)
+
+    if _has(text, CREDENTIAL_WORDS):
+        add("credential_theft", "لغة تطلب بيانات الدخول في نص الرسالة")
+    if _has(text, PAYMENT_WORDS):
+        add("payment_theft", "كلمات بيانات بطاقة/دفع في نص الرسالة")
+    if _has(text, BANK_WORDS):
+        add("banking_fraud", "كلمات أو علامات بنكية في النص")
+    if _has(text, CRYPTO_WORDS):
+        add("crypto_theft", "كلمات محافظ / عملات رقمية في النص")
+    if _has(text, OTP_WORDS):
+        add("otp_theft", "يطلب رمز تحقق في النص")
+    if _has(text, DELIVERY_WORDS):
+        add("delivery_scam", "كلمات طرود / شحن في النص")
+    if _has(text, PRIZE_WORDS):
+        add("scam_other", "جوائز / ربح مضمون / دعم فني مزيف في النص")
+    if exec_file:
+        add("malware_delivery", "ملف تنفيذي أو بناء ملف داخل المتصفح (مرفق/ملف مرصود فيه خطر)")
+    for u, il in (linked or {}).items():
+        for l in goals(il):
+            add(l["key"], f"هدف الصفحة المرتبطة ({u[:60]}): {l['name']}")
+    if model_p is not None and model_p >= 0.9:
+        for k in list(found):
+            found[k].append(f"نموذج نص الرسالة يرى أسلوب تصيد بنسبة {model_p:.0%}")
+    return {"layer": "intent", "status": "ok", "method": "قواعد شفافة على النص + هدف الصفحات المرتبطة والمرفقات",
+            "labels": [{"key": k, "name": LABELS[k], "why": v} for k, v in found.items()]}

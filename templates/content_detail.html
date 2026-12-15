@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% from "_m.html" import verdict, status, icon, empty, gauge, levelbar, sev %}
+{% extends "base.html" %}{% from "_m.html" import verdict, status, icon, empty, gauge, levelbar, sev, intent_card %}
 {% block title %}تحليل محتوى #{{ s.id }}{% endblock %}{% block heading %}تحليل محتوى الصفحة #{{ s.id }}{% endblock %}
 {% block body %}
 {% set f = c.get('facts', {}) %}{% set po = c.get('page_only') %}{% set m = c.get('model') or {} %}
@@ -11,6 +11,7 @@
 {{ levelbar(A.level) }}
 <p class="small muted mt-s"><a href="{{ url_for('pages.scan_detail', scan_id=s.id) }}">عرض التحليل الكامل متعدد الطبقات</a> · <a href="{{ url_for('pages.content') }}">تحليل صفحة أخرى</a></p></div>
 
+{{ intent_card(L.intent, A.level) }}
 <div class="card mt"><div class="row"><h3 style="margin:0">{{ icon('layers') }}الأدلة التي بُني عليها الحكم</h3><b class="end small">اللوغاريتم الكلي للأرجحية: {{ '%+.1f'|format(A.log_odds) }} · احتمال التصيد المقدَّر {{ (A.posterior*100)|round(1) }}%</b></div>
 <div class="tbl mt-s"><table><tr><th>عائلة الأدلة</th><th>الاتجاه</th><th>الوزن</th><th>التفصيل</th></tr>
 {% for x in A.families %}<tr><td>{{ x.title }}</td><td>{% if x.state == 'na' %}<span class="muted">لم تُفحص</span>{% elif x.state == 'risk' %}<span style="color:var(--bad)">يرفع الخطورة</span>{% elif x.state == 'safe' %}<span style="color:var(--good)">يدعم السلامة</span>{% else %}<span class="muted">محايد</span>{% endif %}</td><td class="mono small">{% if x.state != 'na' %}{{ '%+.1f'|format(x.llr) }}{% else %}—{% endif %}</td><td class="small muted">{{ x.detail }}</td></tr>{% endfor %}</table></div>
@@ -43,15 +44,8 @@
 <dt>iframe (مخفي)</dt><dd>{{ f.iframes }} ({{ f.hidden_iframes }})</dd><dt>سكربتات (خارجية)</dt><dd>{{ f.scripts }} ({{ f.external_scripts }})</dd>
 <dt>روابط (نسبة خارجية)</dt><dd>{{ f.links }} ({{ ((f.external_link_ratio or 0)*100)|round|int }}%)</dd><dt>علامات تجارية</dt><dd>{{ (f.brands_on_page or [])|join('، ') or '—' }}</dd></dl></div>
 
-<div class="card"><h3>{{ icon('radar') }}هدف الصفحة (النية)</h3>
-{% set I = L.intent or {} %}{% set il = I.get('labels') %}
-{% set am = {'confirmed':'هدف مؤكد بأدلة قوية','likely':'هدف مرجّح','insufficient':'الأدلة غير كافية لتحديد الهدف','legitimate':'لا نية هجوم (نشاط يبدو شرعيًا)'}[I.get('assessment')] %}
-{% if am %}<p class="small"><b>{{ am }}</b></p>{% endif %}
-{% if il %}{% for l in il %}<p class="small"><b>{{ l.name }}</b> <span class="chip">ثقة {{ {'high':'عالية','medium':'متوسطة','low':'منخفضة'}[l.confidence] or '—' }}</span>{% if l.why %}<br><span class="muted">{{ l.why|join('، ') }}</span>{% endif %}</p>{% endfor %}
-{% else %}<p class="small muted">{{ I.get('note') or 'لم تُرصد نية هجوم واضحة.' }}</p>{% endif %}
-{% if I.get('note') and il %}<p class="small muted">{{ I.note }}</p>{% endif %}
-<p class="small muted">النية تختلف عن الخطورة: الخطورة تقول إلى أي حد الصفحة مؤذية، والنية تقول ماذا يريد المهاجم، ولا تُعرض إلا بأدلة.</p>
-<p class="small muted">{{ (L.intent or {}).get('method') }}</p>
+<div class="card"><h3>{{ icon('radar') }}نماذج النية</h3>
+{% set I = L.intent or {} %}<p class="small muted">{{ I.get('method') or '—' }}</p>
 {% if I.get('ovr') %}<details class="mt-s"><summary class="small muted">نتائج نماذج النية (واحد لكل هدف)</summary>
 <table class="tbl small"><tr><th>الهدف</th><th>احتمال النموذج</th><th>العتبة</th><th>أداء النموذج (تحقق متقاطع)</th></tr>
 {% for g, r in I.ovr.items() %}<tr><td>{{ g }}</td><td>{{ (r.prob*100)|round(0)|int }}%{% if r.hit %} ✓{% endif %}</td><td>{{ (r.threshold*100)|round(0)|int }}%</td><td>F1 {{ r.cv_f1 }} · دقة {{ r.cv_precision }} · استدعاء {{ r.cv_recall }} (على {{ r.positives }} صفحة موسومة فقط)</td></tr>{% endfor %}</table>

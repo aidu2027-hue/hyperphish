@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% from "_m.html" import verdict, evidence, status, icon, gauge, sev %}
+{% extends "base.html" %}{% from "_m.html" import verdict, evidence, status, icon, gauge, sev, intent_card %}
 {% block title %}فحص #{{ s.id }}{% endblock %}{% block heading %}نتيجة الفحص #{{ s.id }}{% endblock %}
 {% block body %}
 {% set u = L.url or {} %}{% set c = L.content or {} %}{% set f = c.facts or {} %}{% set i = L.infra or {} %}
@@ -20,6 +20,7 @@
   </div>
 </div></div>
 
+{{ intent_card((L or {}).get('intent'), s.verdict) }}
 <div class="grid g2 mt">
   <div class="card"><h3>{{ icon('layers') }}كيف تم اتخاذ القرار</h3>
     {% for st in s.summary %}<div class="step"><span class="k"><i class="dot {{ st.level }}"></i>{{ st.layer }}</span><span>{{ st.text }}</span></div>{% endfor %}
@@ -55,12 +56,10 @@
   {% else %}<p class="muted">{{ c.reason or c.verdict }}</p>{% endif %}
   <p class="small muted mt-s">{{ c.method }}</p></div>
 
-  <div class="card"><h3>{{ icon('radar') }}الاستخبارات وهدف الهجوم</h3>
+  <div class="card"><h3>{{ icon('radar') }}الاستخبارات والمصادر</h3>
     <dl class="kv"><dt>المصادر</dt><dd>{% if L.intel and L.intel.hits %}{% for h in L.intel.hits %}<span class="badge sev-Critical">{{ h.source }}</span> {% endfor %}{% else %}غير مُدرج{% endif %}</dd>
     <dt>VirusTotal</dt><dd>{% if L.vt.status=='ok' %}<b style="color:{{ 'var(--bad)' if L.vt.malicious else 'inherit' }}">{{ L.vt.malicious }}</b> ضار / {{ L.vt.engines }} محرك{% else %}<span class="muted">{{ L.vt.note }}</span>{% endif %}</dd>
-    <dt>تقليد الدومين</dt><dd>{% if L.lookalike and L.lookalike.matches %}{% for m in L.lookalike.matches %}<span class="chip">{{ m.brand }}</span>{% endfor %}{% else %}لا يوجد{% endif %}</dd>
-    <dt>الهدف</dt><dd>{% for l in (L.intent or {}).labels or [] %}<span class="chip" title="{{ l.why|join('، ') }}">{{ l.name }} · {{ {'high':'ثقة عالية','medium':'ثقة متوسطة','low':'غير مؤكد'}[l.confidence] or '' }}</span>{% else %}<span class="muted small">{{ (L.intent or {}).note or '—' }}</span>{% endfor %}</dd></dl>
-    <p class="small muted mt-s">هدف الهجوم: {{ (L.intent or {}).method }}</p>
+    <dt>تقليد الدومين</dt><dd>{% if L.lookalike and L.lookalike.matches %}{% for m in L.lookalike.matches %}<span class="chip">{{ m.brand }}</span>{% endfor %}{% else %}لا يوجد{% endif %}</dd></dl>
     <p class="small muted">التحليل البصري: {{ (L.visual or {}).note }}</p></div>
 </div>
 

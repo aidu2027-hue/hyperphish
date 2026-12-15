@@ -606,7 +606,8 @@ def qr():
                 scanned += 1
                 try:
                     rec = scanner.scan(urls[0], source="qr", with_vt=True, with_infra=True)
-                    code["scan"] = {"id": rec["id"], "url": rec["url"], "verdict": rec["verdict"], "score": rec["score"]}
+                    code["scan"] = {"id": rec["id"], "url": rec["url"], "verdict": rec["verdict"], "score": rec["score"],
+                                    "intent": (rec.get("layers") or {}).get("intent")}
                     # "Unknown" on the pre-scan gauge only meant "link not scanned yet"; once scanned it is not evidence.
                     pre = code["gauge"]["level"]
                     lvl = rec["verdict"] if pre == "Unknown" else max(rec["verdict"], pre, key=lambda v: order.get(v, 1))

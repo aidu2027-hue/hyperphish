@@ -21,3 +21,15 @@
  {% for k,name,c in [('Safe','آمن','var(--good)'),('Unknown','أدلة غير كافية','var(--unk)'),('Suspicious','مشبوه','var(--warn)'),('Dangerous','خطير','var(--bad)')] %}
  <div style="flex:1;text-align:center;padding:8px 4px;border-radius:8px;font-size:.85rem;background:{{ c if k==lv else 'transparent' }};color:{{ '#fff' if k==lv else 'inherit' }};border:1px solid {{ c }};opacity:{{ 1 if k==lv else 0.5 }}">{{ name }}</div>{% endfor %}
 </div>{% endmacro %}
+
+{% macro intent_card(I, level='') %}{% set I = I or {} %}{% set am = I.get('assessment') %}{% set ls = I.get('labels') or [] %}
+{% set cfg = {'confirmed':('هدف مؤكد بأدلة قوية','v-Dangerous'),'likely':('هدف مرجّح','v-Suspicious'),'insufficient':('غير مؤكد — أدلة غير كافية','v-Unknown'),'legitimate':('لا نية هجوم','v-Safe')} %}
+{% set c = cfg.get(am) or ('لم يُحسب','v-Unknown') %}
+<div class="card mt" id="intent"><h3>{{ icon('radar') }}هدف الهجوم (Intent)<span class="end badge {{ c[1] }}">{{ c[0] }}</span></h3>
+{% if am in ('confirmed','likely') and ls %}{% for l in ls %}<div class="mb"><b>{{ l.name }}</b> <span class="chip">ثقة {{ {'high':'عالية','medium':'متوسطة','low':'منخفضة'}[l.confidence] or '—' }}</span>{% if l.why %}<div class="small muted">الدليل: {{ l.why|join('، ') }}</div>{% endif %}</div>{% endfor %}
+{% elif am=='insufficient' %}<p class="small">{{ I.get('note') or 'لا توجد أدلة كافية لتحديد ما يريده المهاجم، فلا يُنسب له هدف.' }}</p>
+{% if ls %}<details><summary class="small muted">إشارات ضعيفة رُصدت (لا تكفي للحسم)</summary>{% for l in ls %}<span class="chip" title="{{ (l.why or [])|join('، ') }}">{{ l.name }}</span> {% endfor %}</details>{% endif %}
+{% elif am=='legitimate' %}<p class="small">{{ I.get('note') or 'الحكم آمن؛ لا يوجد هدف هجوم.' }}</p>
+{% else %}<p class="small muted">لم يُحسب هدف لهذا العنصر (تحليل أقدم أو تعذّر الحساب).</p>{% endif %}
+<p class="small muted mt-s">النية غير الخطورة: الخطورة تقول إلى أي حد العنصر مؤذٍ، والنية تقول ماذا يريد المهاجم، ولا تُعرض إلا بأدلة.{% if I.get('method') %} · الطريقة: {{ I.get('method') }}{% endif %}</p></div>
+{% endmacro %}

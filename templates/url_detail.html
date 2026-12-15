@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% from "_m.html" import verdict, icon, sev, empty, gauge, levelbar %}
+{% extends "base.html" %}{% from "_m.html" import verdict, icon, sev, empty, gauge, levelbar, intent_card %}
 {% block title %}تحليل الرابط #{{ s.id }}{% endblock %}{% block heading %}نتيجة تحليل الرابط #{{ s.id }}{% endblock %}
 {% block body %}
 {% set lv = V.level %}{% set col = {'Safe':'var(--good)','Unknown':'var(--unk)','Suspicious':'var(--warn, #d97706)','Dangerous':'var(--bad)'}[lv] %}
@@ -19,6 +19,7 @@
 {{ levelbar(lv) }}
 <p class="small muted mt-s"><b>درجة الخطورة</b> (0–100) مؤشر حكم من تحليل الرابط وحده. {{ V.score_note }}</p></div>
 
+{{ intent_card((s.layers or {}).get('intent'), lv) }}
 <div class="grid g2 mt">
  <div class="card"><h3>{{ icon('cpu') }}احتمال التصيد (تقدير النموذج)</h3>
  {% if V.model_ok and V.prob is not none %}
