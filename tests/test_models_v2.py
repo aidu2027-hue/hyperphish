@@ -170,3 +170,20 @@ class SharedPlatformCalibration(unittest.TestCase):
         out = {"labels": [{"label": "credential_theft", "why": ["حقل كلمة مرور في الصفحة", "النموذج المدرَّب (credential_theft) احتمال 67%"]}]}
         res = intent.assess(out, "Unknown", deceptive=False)
         self.assertEqual(res["assessment"], "insufficient")
+
+
+class RedirectToLoginNote(unittest.TestCase):
+    def test_login_redirect_is_stated(self):
+        from unittest import mock
+        os.environ.setdefault("HYPER_NO_DB", "1")
+        from hyper.analysis import content
+        html = "<html><title>Sign in</title><form action='/login' method='post'><input type='password' name='p'></form><p>" + "Welcome back, please sign in to continue to your private workspace. " * 12 + "</p></html>"
+        fake = ("https://app.example.org/login?next=/private/1", 200, html,
+                ["https://app.example.org/private/1", "https://app.example.org/login?next=/private/1"], "direct", None)
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ml"))
+        import pipeline as P
+        find, _ = P.make_domain_finder()
+        with mock.patch.object(content, "fetch_resilient", return_value=fake), mock.patch.object(content, "is_internal_host", return_value=False):
+            r = content.analyze("https://app.example.org/private/1", find)
+        self.assertIn("redirected_to_login", [e["type"] for e in r.get("evidence", [])])

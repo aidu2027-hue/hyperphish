@@ -423,6 +423,11 @@ def analyze(url, find_domain):
         add("obfuscated_script", "medium", "الصفحة تحتوي على JavaScript مُموّه (obfuscated).", 15)
     if f["cross_domain_redirect"]:
         add("cross_domain_redirect", "medium", f"الرابط أعاد التوجيه إلى موقع آخر ({page_reg}).", 10)
+    _req, _fin = urlparse(url), urlparse(final_url)
+    if _fin.path != _req.path and re.search(r"/(log-?in|sign-?in|auth|account/login)\b", _fin.path.lower()) \
+            and not re.search(r"/(log-?in|sign-?in|auth)\b", _req.path.lower()):
+        add("redirected_to_login", "info", "الرابط المطلوب يحوّل إلى صفحة تسجيل دخول؛ المحلَّل هنا هو صفحة الدخول لا الصفحة المطلوبة "
+            "(غالبًا صفحة خاصة تتطلب حسابًا، وهذا سلوك طبيعي للمواقع التي فيها حسابات).", 0)
     if meta_refresh or js_redirect:
         add("client_redirect", "low", "الصفحة تعيد توجيه المتصفح تلقائيًا (meta refresh / JavaScript).", 5)
     if links and f["dead_link_ratio"] > 0.6 and len(links) >= 5 and f["password_fields"]:
