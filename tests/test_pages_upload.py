@@ -87,6 +87,13 @@ class Uploads(unittest.TestCase):
         self.assertEqual(self.c.get("/lab").status_code, 200)
         self.assertEqual(self.c.get("/settings").status_code, 200)
 
+    def test_visual_page_is_a_simple_placeholder(self):
+        r = self.c.get("/visual")
+        html = r.get_data(as_text=True)
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("قيد التنفيذ — سيتم تطوير هذه الخاصية في المرحلة القادمة.", html)
+        self.assertNotIn("Siamese", html)
+
     def test_cron_feeds_is_throttled_globally_by_the_database(self):
         db.execute("INSERT INTO feed_runs(source,started_at,status) VALUES(?,?,?)", ("openphish", db.now(), "ok"))
         from hyper.web import pages
