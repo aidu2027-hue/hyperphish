@@ -118,7 +118,8 @@ def scan(raw_url, source="manual", with_vt=True, with_infra=True):
     }
     record["id"] = db.save_scan(record)
     if config.AUTO_INCIDENT and verdict in SEVERITY:
-        cat = (layers["intent"]["labels"][0]["name"] if layers["intent"]["labels"] else "تصيد")
+        _g = intent.goals(layers["intent"])
+        cat = (_g[0]["name"] if _g else "تصيد")
         if verdict == "Dangerous" or layers["intel"].get("hits"):
             iid = db.create_incident(f"رابط {'خطير' if verdict == 'Dangerous' else 'مشبوه'}: {host}",
                                      "Critical" if score >= 90 else SEVERITY[verdict],

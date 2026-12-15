@@ -260,7 +260,7 @@ def analyze(url, url_layer, content):
                     continue
                 key = "credential_theft" if goal == "credential_theft" else (
                     "crypto_theft" if _has(text, CRYPTO_WORDS) else "banking_fraud" if _has(text, BANK_WORDS) else "financial_theft")
-                why = [f"النموذج المدرَّب ({goal}) احتمال {r['prob']:.0%}"] + (["كلمات مؤثرة: " + "، ".join(r["top_terms"][:3])] if r["top_terms"] else [])
+                why = [f"النموذج المدرَّب ({goal}) احتمال {r['prob']:.0%}"] + (["كلمات مؤثرة: " + "، ".join(_terms(r["top_terms"]))] if _terms(r["top_terms"]) else [])
                 existing = next((l for l in out["labels"] if l["key"] == key), None)
                 if existing:
                     existing["why"] = why + existing["why"]
@@ -289,15 +289,33 @@ def analyze(url, url_layer, content):
             out["model"] = mp
             out["method"] = "نموذج النية المدرَّب (intent-v1) + قواعد داعمة"
             key = mp["intent"]
-            why = [f"النموذج المدرَّب ({mp['confidence']:.0%})"] + (["كلمات مؤثرة: " + "، ".join(mp["top_terms"][:3])]
-                                                                    if mp["top_terms"] else [])
+            why = [f"النموذج المدرَّب ({mp['confidence']:.0%})"] + (["كلمات مؤثرة: " + "، ".join(_terms(mp["top_terms"]))]
+                                                                    if _terms(mp["top_terms"]) else [])
             labels = [l for l in out["labels"] if l["key"] != key]
             out["labels"] = [{"key": key, "name": LABELS.get(key, key), "why": why + found.get(key, []),
                               "primary": True}] + labels
     return out
 
 
+_JUNK_TERMS = {"www", "http", "https", "com", "net", "org", "html", "htm", "php", "index", "co", "cc", "top", "xyz"}
+
+
+def _terms(terms, n=3):
+    """Influential words for display, without URL scaffolding such as www / https / com that explains nothing."""
+    keep = [t for t in (terms or []) if not any(p in _JUNK_TERMS for p in str(t).lower().replace(".", " ").split())]
+    return keep[:n]
+
+
+MODEL_STRONG = 0.75      # a trained head counts as strong (structural-grade) evidence only above this probability
 STRUCTURAL = ("حقل كلمة مرور", "حقول بطاقة", "يطلب رمز", "ملف تنفيذي", "اسم علامة تجارية + كلمات دخول", "النموذج المدرَّب")
+
+
+def goals(layer):
+    """Attack goals that may be stated to the user: only when the intent assessment is 'confirmed' or 'likely'."""
+    layer = layer or {}
+    if layer.get("assessment") in ("confirmed", "likely"):
+        return layer.get("labels") or []
+    return []
 
 
 def assess(out, verdict):
@@ -309,8 +327,14 @@ def assess(out, verdict):
         out.update(labels=[], assessment="legitimate", note="لا يُعرض هدف هجوم لأن الحكم آمن؛ الصفحة تبدو نشاطًا شرعيًا.")
         return out
     for l in labels:
-        why = l.get("why") or []
-        structural = sum(any(k in w for k in STRUCTURAL) for w in why)
+        why = [w for w in (l.get("why") or []) if not w.startswith("كلمات مؤثرة")]   # influential words explain a line, they are not evidence
+        structural = 0
+        for w in why:
+            if w.startswith("النموذج المدرَّب"):
+                m = re.search(r"(\d+(?:\.\d+)?)%", w)
+                structural += 1 if (m and float(m.group(1)) / 100 >= MODEL_STRONG) else 0
+            elif any(k in w for k in STRUCTURAL):
+                structural += 1
         l["confidence"] = "high" if structural and len(why) >= 2 else "medium" if structural or len(why) >= 2 else "low"
     labels.sort(key=lambda l: {"high": 0, "medium": 1, "low": 2}[l["confidence"]])
     best = labels[0]["confidence"] if labels else None

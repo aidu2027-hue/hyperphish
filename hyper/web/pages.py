@@ -9,6 +9,7 @@ from flask import (Blueprint, Response, abort, flash, g, jsonify, redirect, rend
 
 from .. import config, db
 from ..analysis import content_model, infra, url_layer
+from ..analysis import intent as intent_an
 from ..services import feeds, graph, intake, reports, scanner
 
 bp = Blueprint("pages", __name__)
@@ -118,6 +119,11 @@ def landing():
         return redirect(url_for("pages.overview"))
     return render_template("landing.html", model=url_layer.model_info(), lab=content_model.lab_metadata(),
                            guests=config.GUESTS, site=config.SITE_URL, verify=config.GOOGLE_VERIFY)
+
+
+@bp.route("/favicon.ico")
+def favicon():
+    return redirect("/static/favicon.svg", code=302)
 
 
 @bp.route("/healthz")
@@ -273,7 +279,7 @@ def scan_to_incident(scan_id):
     s = db.get_scan(scan_id) or abort(404)
     if s.get("incident_id"):
         return redirect(url_for("pages.incident_detail", iid=s["incident_id"]))
-    labels = s["layers"].get("intent", {}).get("labels", [])
+    labels = intent_an.goals(s["layers"].get("intent"))
     sev = request.form.get("severity", "High" if s["verdict"] == "Dangerous" else "Medium")
     iid = db.create_incident(f"رابط {AR.get(s['verdict'], s['verdict'])}: {s['host']}", sev,
                              labels[0]["name"] if labels else "تصيد",

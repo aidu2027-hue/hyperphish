@@ -103,3 +103,25 @@ class IntentTextHeads(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IntentAssessHonesty(unittest.TestCase):
+    """A weak trained-head hit (probability just over its threshold) must not be reported as a confirmed goal."""
+
+    def _lab(self, why):
+        return {"labels": [{"key": "financial_theft", "name": "x", "why": why}]}
+
+    def test_weak_model_hit_alone_is_insufficient(self):
+        from hyper.analysis import intent
+        out = intent.assess(self._lab(["النموذج المدرَّب (financial_theft) احتمال 46%", "كلمات مؤثرة: account، bank"]), "Dangerous")
+        self.assertEqual(out["assessment"], "insufficient")
+        self.assertEqual(out["labels"][0]["confidence"], "low")
+
+    def test_strong_model_hit_is_confirmed_on_dangerous(self):
+        from hyper.analysis import intent
+        out = intent.assess(self._lab(["النموذج المدرَّب (financial_theft) احتمال 91%", "كلمات مؤثرة: account، bank", "كلمات أو علامات بنكية"]), "Dangerous")
+        self.assertEqual(out["assessment"], "confirmed")
+
+    def test_url_scaffolding_terms_are_not_shown(self):
+        from hyper.analysis import intent
+        self.assertEqual(intent._terms(["www", "https", "https www", "login", "wallet"]), ["login", "wallet"])

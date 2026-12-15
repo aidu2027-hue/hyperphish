@@ -21,8 +21,8 @@ FEEDS = {
     "openphish": "https://raw.githubusercontent.com/openphish/public_feed/refs/heads/main/feed.txt",
     "phishing_database": "https://raw.githubusercontent.com/Phishing-Database/Phishing.Database/master/"
                          "phishing-links-NEW-today.txt",
-    # abuse.ch URLhaus (CC0): URLs currently serving malware (covers the "malware delivery" attack intent)
-    "urlhaus": "https://urlhaus.abuse.ch/downloads/text_online/",
+    # abuse.ch URLhaus is intentionally not listed: its public text download now answers HTTP 410 (retired);
+    # the new API needs an account key, so it stays out until the team decides to add one.
 }
 UA = {"User-Agent": "HyperPhishingDetection/2.0 (academic project)"}
 

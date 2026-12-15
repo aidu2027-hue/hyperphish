@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 import requests
 
 from .. import db
+from ..analysis import intent as intent_mod
 
 OLLAMA = os.environ.get("HYPER_OLLAMA_URL", "http://localhost:11434")
 OLLAMA_MODEL = os.environ.get("HYPER_OLLAMA_MODEL", "llama3.2:3b")
@@ -78,7 +79,7 @@ def _facts(scan):
         "url_model": {"decision": u.get("decision"), "probability": u.get("prob_phishing"),
                       "top_factors": [f["factor"] for f in u.get("top_factors", [])][:4]},
         "evidence": [e["description"] for e in scan["evidence"]][:20],
-        "intent": [l["name"] for l in L.get("intent", {}).get("labels", [])],
+        "intent": [l["name"] for l in intent_mod.goals(L.get("intent"))],
         "domain_age_days": (inf.get("whois") or {}).get("age_days"),
         "registrar": (inf.get("whois") or {}).get("registrar"),
         "ip": scan["ip"], "network": (inf.get("ip_owner") or {}).get("network"),
@@ -207,7 +208,7 @@ def overview():
                     "GROUP BY reg_domain ORDER BY n DESC, s DESC LIMIT 6")
     intents = {}
     for r in q("SELECT layers FROM scans WHERE verdict IN ('Dangerous','Suspicious') ORDER BY id DESC LIMIT 300"):
-        for l in (r["layers"] or {}).get("intent", {}).get("labels", []):
+        for l in intent_mod.goals((r["layers"] or {}).get("intent")):
             intents[l["name"]] = intents.get(l["name"], 0) + 1
     avg = q("SELECT AVG(duration_ms) a FROM scans")[0]["a"]
     return {"total": total, "by_verdict": by_verdict, "daily": daily, "open_incidents": open_inc, "by_sev": by_sev,

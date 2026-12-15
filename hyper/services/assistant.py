@@ -18,6 +18,7 @@ import time
 import requests
 
 from . import rag
+from ..analysis import intent as intent_mod
 
 GEMINI_MODEL = (os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash").strip()
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
@@ -246,7 +247,7 @@ def scan_context(scan):
                    "text": f"تحليل محتوى الصفحة وحده (بدون الرابط): {dec} باحتمال تصيد {po.get('prob_phishing', 0):.0%}." + (f" أبرز الأدلة: {ev}" if ev else "")})
     elif c.get("status") and c.get("status") != "ok":
         ch.append({"src": src, "title": f"فحص #{sid} — محتوى الصفحة", "text": f"تعذّر تحليل محتوى الصفحة: {c.get('reason') or c.get('verdict')}"})
-    intent = [l.get("name") for l in (L.get("intent") or {}).get("labels", [])]
+    intent = [l.get("name") for l in intent_mod.goals(L.get("intent"))]
     if intent:
         ch.append({"src": src, "title": f"فحص #{sid} — الهدف", "text": "الهدف المرجّح للهجوم هو " + "، ".join(intent) + "."})
     ch.append({"src": src, "title": f"فحص #{sid} — الإجراءات", "text": _actions(scan.get("verdict"))})

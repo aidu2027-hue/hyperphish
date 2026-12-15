@@ -94,6 +94,13 @@ class Uploads(unittest.TestCase):
         self.assertIn("قيد التنفيذ — سيتم تطوير هذه الخاصية في المرحلة القادمة.", html)
         self.assertNotIn("Siamese", html)
 
+    def test_favicon_and_static_icon_exist(self):
+        from flask import Flask  # noqa: F401
+        anon = self.app.test_client()
+        r = anon.get("/favicon.ico")
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(anon.get("/static/favicon.svg").status_code, 200)
+
     def test_cron_feeds_is_throttled_globally_by_the_database(self):
         db.execute("INSERT INTO feed_runs(source,started_at,status) VALUES(?,?,?)", ("openphish", db.now(), "ok"))
         from hyper.web import pages
