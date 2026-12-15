@@ -128,7 +128,15 @@ def favicon():
 
 @bp.route("/healthz")
 def healthz():
-    return {"status": "ok", "db": "turso" if db.REMOTE else "sqlite"}
+    out = {"status": "ok", "db": "turso" if db.REMOTE else "sqlite"}
+    try:                      # non-secret persistence diagnostics: does the database survive a new deployment?
+        import hashlib
+        from ..remote_db import URL
+        out["db_fingerprint"] = hashlib.sha256(URL.encode()).hexdigest()[:8] if URL else None
+        out["db_epoch"] = db.kv_get_or_set("diag:epoch", db.now)
+    except Exception:
+        out["db_epoch"] = None
+    return out
 
 
 _CRON = {"t": 0}
