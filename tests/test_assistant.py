@@ -311,3 +311,15 @@ class GeminiQuota(unittest.TestCase):
             with self.assertRaises(RuntimeError) as cm2:                      # second call is short-circuited
                 A._call_gemini("س", [{"text": "x", "title": "t", "src": "s"}])
             self.assertIn("cooldown", str(cm2.exception))
+
+
+class CompoundQuestions(unittest.TestCase):
+    def test_compound_question_about_a_known_topic_is_answered(self):
+        from hyper.services import assistant as A
+        r = A.ask("ما هو DMARC وكيف يساعد ضد التصيد؟", use_llm=False)
+        self.assertTrue(r["found"])
+        self.assertIn("DMARC", r["text"])
+
+    def test_unrelated_question_is_still_not_found(self):
+        from hyper.services import assistant as A
+        self.assertFalse(A.ask("اكتب لي وصفة كبسة بالدجاج وكيف يساعد ضد الجوع", use_llm=False)["found"])
