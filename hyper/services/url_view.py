@@ -59,6 +59,10 @@ def build(s):
         level = "Dangerous"
     elif u.get("status") == "ok" and dec == "phishing":
         level = "Dangerous" if (p or 0) >= 0.9 or worst >= 3 else "Suspicious"
+        if level == "Dangerous" and u.get("shared_platform") \
+                and not any(e.get("type") == "credential_words_in_host" for e in u.get("evidence") or []) and not lk.get("matches"):
+            # a tenant page on a shared platform (github.io, vercel.app...): a brand word in the path or a high model score is not enough
+            level = "Suspicious"
     elif worst >= 3:
         level = "Suspicious"
     elif u.get("status") == "ok" and dec == "legit":

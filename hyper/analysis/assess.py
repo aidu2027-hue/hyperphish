@@ -223,6 +223,16 @@ def assess(layers):
         level = "Safe"
     else:
         level = "Unknown"
+    platform_cap = False
+    if level == "Dangerous" and u.get("shared_platform") and not hard_danger:
+        # A page hosted on a platform where anyone can publish (github.io, vercel.app, netlify.app...) needs an independent hard indicator
+        # to be called dangerous: a form that sends data to another site, card fields, a threat-feed or VirusTotal hit, credential words
+        # in the host name, or a look-alike domain. A brand name plus a password box alone also describes tutorials and "clone" projects.
+        hard_types = {"external_login_form", "card_fields", "exfiltration_endpoint", "mailto_form", "obfuscated_script", "hidden_iframe"}
+        page_hard = any(e.get("type") in hard_types for e in (c.get("evidence") or []))
+        host_hard = any(e.get("type") == "credential_words_in_host" for e in (u.get("evidence") or []))
+        if not (page_hard or host_hard or hard_susp and any("يقلّد" in h or "انتحال بصري" in h for h in hard_susp)):
+            level, platform_cap = "Suspicious", True
     lo, hi = RANGES[level]
     score = max(lo, min(hi, round(post * 100)))
 
@@ -235,6 +245,8 @@ def assess(layers):
         "Safe": f"لا توجد أدلة عدائية، ويدعم السلامة أكثر من دليل مستقل ({len(pos_signals)})" + (f": {top}" if top else ""),
         "Unknown": "الأدلة المتاحة لا ترجّح السلامة ولا الخطر بثقة كافية" + (f". أقوى ما ظهر: {top}" if top else ""),
     }[level]
+    if platform_cap:
+        why += ". ملاحظة: الصفحة على منصة يستضيف عليها الجميع صفحاتهم، ولا يوجد مؤشر حاسم (نموذج يرسل لموقع آخر، حقول بطاقة، إدراج في مصدر تهديد، كلمات دخول في اسم المضيف)، فلا يُجزم بالخطورة"
     if level == "Safe" and not readable:
         why += ". تنبيه: لم تُقرأ صفحة الموقع، فالحكم يعتمد على الرابط والنطاق والشهادة فقط"
     if level == "Unknown" and len(pos_signals) < 2 and post <= 0.15:
