@@ -310,7 +310,7 @@ def content():
         if not _quota():
             return redirect(url_for("pages.content"))
         try:
-            rec = scanner.scan(request.form.get("url", ""), source="content", with_vt=False, with_infra=True)
+            rec = scanner.scan(request.form.get("url", ""), source="content", with_vt=True, with_infra=True)
             db.audit(_u(), "تحليل محتوى صفحة", rec["url"])
         except ValueError as e:
             flash(str(e), "error")
